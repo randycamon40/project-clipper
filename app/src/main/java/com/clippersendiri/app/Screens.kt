@@ -30,7 +30,7 @@ import java.io.File
   Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
 }
 @Composable fun BottomBar(tab: Int, f: (Int) -> Unit) = NavigationBar(containerColor = Color(0xFF0A2A1C)) {
-  listOf(Icons.Filled.Home to "Home", Icons.Filled.Description to "Drafts", Icons.Filled.History to "History").forEachIndexed { i, (icon, name) ->
+  listOf(Icons.Filled.Home to "Home", Icons.Filled.Description to "Drafts", Icons.Filled.History to "History", Icons.Filled.Settings to "Settings").forEachIndexed { i, (icon, name) ->
     NavigationBarItem(tab == i, { f(i) }, { Icon(icon, name) }, label = { Text(name) }) }
 }
 @Composable fun Step(n: Int, title: String) = Row(verticalAlignment = Alignment.CenterVertically) {
