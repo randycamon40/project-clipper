@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
 
   Scaffold(bottomBar = { if (screen == 0) BottomBar(tab) { tab = it; msg = "" } }) { pad ->
   Column(Modifier.fillMaxSize().padding(pad).padding(16.dp).then(if (tab == 0 && screen == 3) Modifier else Modifier.verticalScroll(key(screen, tab) { rememberScrollState() })), Arrangement.spacedBy(12.dp)) {
-    if (tab > 0 || screen != 3) Header(if (tab == 4) "Viral Radar" else if (tab == 1) "Drafts" else if (tab == 2) "History" else if (tab == 3) "Settings" else listOf("Clipper Sendiri", "Choose Video Section", "Review moments", "Editor")[screen],
+    if (tab > 0 || screen != 3) Header(if (tab == 4) "Viral Radar" else if (tab == 1) "Drafts" else if (tab == 2) "History" else if (tab == 3) "Settings" else listOf("KlipKat", "Choose Video Section", "Review moments", "Editor")[screen],
       if (tab == 0 && screen > 0) { { screen--; msg = "" } } else null, if (tab == 0 && screen == 0) { { tab = 3 } } else null)
     if (msg.isNotEmpty()) Text(msg, color = Color(0xFFFACC15))
     if (tab == 4) Radar { tab = 0; open(it) }

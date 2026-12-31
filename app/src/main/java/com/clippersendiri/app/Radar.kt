@@ -78,7 +78,7 @@ private fun videos(c: Context, channel: String): List<Video> {
 }
 
 fun Modifier.grid() = drawBehind {
-  val step = 32.dp.toPx(); val line = Color(0x1422FF9A)
+  val step = 32.dp.toPx(); val line = Color(0x14E60023)
   var x = 0f; while (x < size.width) { drawLine(line, Offset(x, 0f), Offset(x, size.height)); x += step }
   var y = 0f; while (y < size.height) { drawLine(line, Offset(0f, y), Offset(size.width, y)); y += step }
 }
@@ -102,7 +102,7 @@ fun Modifier.grid() = drawBehind {
 
   Column(Modifier.fillMaxWidth().grid(), Arrangement.spacedBy(12.dp)) {
     OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("@handle, channel link, or ID") },
-      trailingIcon = { TextButton({ run("Finding channel…") { addChannel(c, input) }; input = "" }, enabled = input.isNotBlank() && !busy) { Text("Add") } })
+      trailingIcon = { TextButton({ val typed = input; input = ""; run("Finding channel…") { addChannel(c, typed) } }, enabled = input.isNotBlank() && !busy) { Text("Add") } })
     channels.forEach { (id, j) ->
       Card(onClick = { if (!busy) { channel = id; picked = emptyList(); if (!radar(c).contains("list_$id")) run("Reading uploads, this can take a minute…") { scan(c, id) } } },
         modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, if (id == channel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)) {

@@ -40,7 +40,9 @@ import kotlinx.coroutines.*
   var bmp by remember { mutableStateOf<Bitmap?>(null) }
   var live by remember { mutableStateOf<ImageBitmap?>(null) }
   var path by remember { mutableStateOf("") }
-  var state by remember { mutableStateOf("Downloading preview…") }
+  var state by remember { mutableStateOf("Preparing…") }
+  var big by remember { mutableStateOf(false) }
+  var part by remember { mutableStateOf(0) }
   var playing by remember { mutableStateOf(false) }
   var ready by remember { mutableStateOf(false) }
   var at by remember { mutableStateOf(0) }
@@ -66,7 +68,7 @@ import kotlinx.coroutines.*
     catch (e: Exception) { state = friendly(e.message ?: "Preview failed") }
   }
   val still = bmp ?: return Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Header("Editor", back); Text(state)
+    Header("Editor", back); Loading(state, "${if (p.full) "full" else "v"}${p.url.hashCode()}_${if (p.full) "" else "${clip.s}_"}", clip.e - clip.s) { YoutubeDL.getInstance().destroyProcessById("dl"); back() }
     if (!p.whole && "403" in state) { Text("Download the full video, then cut it on the phone? This uses more data and storage.")
       Big("Download full video") { state = "Downloading full video…"; set(p.copy(full = true)) } }
   }
@@ -111,14 +113,19 @@ import kotlinx.coroutines.*
       title = { Text("Rendering clips") }, text = status)
     else Card(onClick = { info = true }, modifier = Modifier.fillMaxWidth()) { Box(Modifier.padding(12.dp)) { status() } }
   } else job?.let { j ->
-    Text(j.outputData.getString("m") ?: "")
-    Row(Modifier.horizontalScroll(rememberScrollState())) { j.outputData.getStringArray("uris")?.forEachIndexed { i, u -> TextButton({
-      c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, Uri.parse(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share"))
-    }) { Text("Share clip ${i + 1}") } } }
+    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+      val uris = j.outputData.getStringArray("uris")
+      Text(if (uris != null) "Saved ✓" else j.outputData.getString("m") ?: "")
+      uris?.forEachIndexed { i, u -> TextButton({
+        c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, Uri.parse(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share"))
+      }) { Text("Share ${i + 1}") } }
+    }
   }
+  val ow = p.fx.w; val oh = p.fx.h
+  val ph = minOf(if (big) 420f else 290f, 230f * oh / ow); val pw = ph * ow / oh
   @Composable fun Pane(isTop: Boolean, h: Float) {
     val pn = if (isTop) p.top else p.bot
-    Canvas(Modifier.size(225.dp, h.dp)
+    Canvas(Modifier.size(pw.dp, h.dp)
       .pointerInput(still, isTop) { detectTapGestures { top = isTop } }
       .pointerInput(still, isTop) { detectTransformGestures { _, pan, zoom, _ ->
         top = isTop
@@ -130,7 +137,7 @@ import kotlinx.coroutines.*
       } }) {
       val r = crop(still.width, still.height, size.width / size.height, pn)
       scale(if (pn.flip) -1f else 1f, 1f) { drawImage(img, IntOffset(r[0], r[1]), IntSize(r[2], r[3]), dstSize = IntSize(size.width.toInt(), size.height.toInt())) }
-      if (!p.cam && isTop == top) drawRect(Color(0xFF22FF9A), style = Stroke(3.dp.toPx()))
+      if (!p.cam && isTop == top) drawRect(Color(0xFFE60023), style = Stroke(3.dp.toPx()))
     }
   }
   val x = p.fx
@@ -144,16 +151,16 @@ import kotlinx.coroutines.*
   }
   fun seek(ms: Int) { at = ms.coerceIn(0, length); if (ready) player.seekTo((start + at).toLong(), MediaPlayer.SEEK_CLOSEST) }
   Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    Box(Modifier.size(225.dp, 400.dp)) {
-      if (p.cam) Pane(true, 400f) else Column { Pane(true, 400 * p.ratio); Pane(false, 400 * (1 - p.ratio)) }
+    Box(Modifier.size(pw.dp, ph.dp)) {
+      if (p.cam) Pane(true, ph) else Column { Pane(true, ph * p.ratio); Pane(false, ph * (1 - p.ratio)) }
       Guides(grid, safe)
-      if (!p.cam) Box(Modifier.offset(y = (400 * p.ratio - 14).dp).size(225.dp, 28.dp).pointerInput(Unit) {
-        detectVerticalDragGestures { _, dy -> if (!locked) set(now.copy(ratio = (now.ratio + dy / with(d) { 400.dp.toPx() }).coerceIn(.2f, .7f))) }
+      if (!p.cam) Box(Modifier.offset(y = (ph * p.ratio - 14).dp).size(pw.dp, 28.dp).pointerInput(Unit) {
+        detectVerticalDragGestures { _, dy -> if (!locked) set(now.copy(ratio = (now.ratio + dy / with(d) { ph.dp.toPx() }).coerceIn(.2f, .7f))) }
       }) { Tag("═ ${(p.ratio * 100).toInt()}", Modifier.align(Alignment.CenterStart)) }
-      Overlay(p, clip, clip.s + at / 1000.0, at < 3000 || tab == 3, ::fx)
+      Overlay(p, clip, clip.s + at / 1000.0, at < 3000 || tab == 3, pw, ph, ::fx)
     }
     Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-  Box(Modifier.width(120.dp).aspectRatio(still.width.toFloat() / still.height)) {
+  Box(Modifier.fillMaxWidth().aspectRatio(still.width.toFloat() / still.height)) {
     key(player) { AndroidView({ ctx -> TextureView(ctx).apply {
       surfaceTextureListener = object : TextureView.SurfaceTextureListener {
         var last = 0L
@@ -174,9 +181,9 @@ import kotlinx.coroutines.*
       }
     } }, Modifier.fillMaxSize()) }
     Canvas(Modifier.fillMaxSize()) {
-      val th = 1920 * p.ratio
-      val boxes = if (p.cam) listOf(Triple(p.top, 1080f / 1920, Color(0xFF22FF9A)))
-        else listOf(Triple(p.top, 1080f / th, Color(0xFF22FF9A)), Triple(p.bot, 1080f / (1920 - th), Color(0xFFFACC15)))
+      val th = oh * p.ratio
+      val boxes = if (p.cam) listOf(Triple(p.top, ow.toFloat() / oh, Color(0xFFE60023)))
+        else listOf(Triple(p.top, ow / th, Color(0xFFE60023)), Triple(p.bot, ow / (oh - th), Color(0xFFFACC15)))
       boxes.forEach { (pn, aspect, color) ->
         val r = crop(still.width, still.height, aspect, pn); val k = size.width / still.width
         drawRect(color, Offset(r[0] * k, r[1] * k), Size(r[2] * k, r[3] * k), style = Stroke(2.dp.toPx()))
@@ -185,6 +192,7 @@ import kotlinx.coroutines.*
   }
 
       Text("Source", style = MaterialTheme.typography.labelMedium)
+      TextButton({ big = !big }) { Text(if (big) "Smaller preview" else "Bigger preview") }
       if (list.size > 1) Column(Modifier.verticalScroll(rememberScrollState())) {
         list.indices.forEach { i -> FilterChip(i == sel, { sel = i }, { Text("Clip ${i + 1}") }) } }
     }
@@ -194,77 +202,91 @@ import kotlinx.coroutines.*
     Slider(at.toFloat().coerceIn(0f, length.toFloat()), { seek(it.toInt()) }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0f..length.toFloat(), colors = sliderColors())
     Text("%d:%02d".format(at / 60000, at / 1000 % 60))
   }
-  ScrollableTabRow(tab, edgePadding = 0.dp) { listOf("Crop", "Layout", "Subtitle", "Hook", "Brand").forEachIndexed { i, n -> Tab(tab == i, { tab = i }, text = { Text(n) }) } }
-  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-  if (tab == 0) {
-    if (!p.cam) Chips(listOf("Facecam" to true, "Gameplay" to false), top) { top = it }
-    Chips(listOf("Bottom-right" to (1f to 1f), "Bottom-left" to (0f to 1f), "Top-right" to (1f to 0f), "Top-left" to (0f to 0f), "Center" to (.5f to .5f)), cur.x to cur.y) {
-      put(active, cur.copy(z = if (it.first == .5f) 1f else 3f, x = it.first, y = it.second)) }
-    Knob("Zoom %.1f×".format(cur.z), cur.z, 1f..8f) { put(active, cur.copy(z = it)) }
-    Knob("Left / right", cur.x, 0f..1f) { put(active, cur.copy(x = it)) }
-    Knob("Up / down", cur.y, 0f..1f) { put(active, cur.copy(y = it)) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedButton({ put(active, cur.copy(flip = !cur.flip)) }) { Text("Flip") }
-      OutlinedButton({ put(active, Panel()) }) { Text("Reset") }
-    }
-  } else if (tab == 1) {
-    Chips(listOf("Split" to false, "Cam" to true), p.cam) { set(p.copy(cam = it)) }
-    if (!p.cam) Chips(listOf("40 / 60" to .4f, "45 / 55" to .45f, "50 / 50" to .5f), p.ratio) { set(p.copy(ratio = it)) }
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
-      Tool(if (lock) Icons.Filled.Lock else Icons.Filled.LockOpen, "Lock ratio", lock) { lock = !lock }
-      Tool(Icons.Filled.SwapVert, "Swap", false) { set(p.copy(top = p.bot, bot = p.top)) }
-      Tool(Icons.Filled.GridView, "Grid", grid) { grid = !grid }
-      Tool(Icons.Filled.CropFree, "Safe area", safe) { safe = !safe }
-    }
-  } else if (tab == 2) {
-    Toggle("Burn subtitles", p.subs) { set(p.copy(subs = it)) }
-    Toggle("Karaoke (active word grows)", x.kar) { fx(x.copy(kar = it)) }
-    Chips(listOf("Clean" to 0, "TikTok Pop" to 1, "Neon" to 2), p.style) { set(p.copy(style = it)) }
-    Knob("Size", x.subSize, 50f..130f) { fx(x.copy(subSize = it)) }
-    Knob("Height", x.subY, .05f..(.95f)) { fx(x.copy(subY = it)) }
-    Knob("Sync %+.1fs".format(x.off), x.off, -2f..2f) { fx(x.copy(off = it)) }
-    var wrong by remember { mutableStateOf("") }
-    var right by remember { mutableStateOf("") }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-      OutlinedTextField(wrong, { wrong = it }, Modifier.weight(1f), singleLine = true, label = { Text("Wrong") })
-      OutlinedTextField(right, { right = it }, Modifier.weight(1f), singleLine = true, label = { Text("Fix") })
-      TextButton({ change(clip.copy(lines = clip.lines.map { it.copy(text = it.text.replace(wrong, right, true)) })) }, enabled = wrong.isNotBlank()) { Text("All") }
-    }
-    if (clip.lines.isEmpty()) Text("No captions loaded for this clip yet")
-    clip.lines.forEachIndexed { i, l ->
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton({ seek(((l.s - clip.s) * 1000).toInt()) }) { val t = (l.s - clip.s).toInt().coerceAtLeast(0); Text("%d:%02d".format(t / 60, t % 60)) }
-        OutlinedTextField(l.text, { v -> change(clip.copy(lines = clip.lines.toMutableList().also { it[i] = l.copy(text = v) })) }, Modifier.weight(1f))
+  Seg(listOf("Crop", "Layout", "Subs", "Hook", "Brand"), tab) { tab = it; part = 0 }
+  val parts = when (tab) { 0 -> listOf("Position", "Zoom"); 2 -> listOf("Style", "Text", "Place"); 3 -> listOf("Text", "Voice", "Place"); else -> emptyList() }
+  if (parts.isNotEmpty()) Seg(parts, part) { part = it }
+  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(key(tab, part) { rememberScrollState() }), Arrangement.spacedBy(8.dp)) {
+    if (tab == 0) {
+      if (!p.cam) Chips(listOf("Facecam" to true, "Gameplay" to false), top) { top = it }
+      if (part == 0) {
+        Chips(listOf("Bottom-right" to (1f to 1f), "Bottom-left" to (0f to 1f), "Top-right" to (1f to 0f), "Top-left" to (0f to 0f), "Center" to (.5f to .5f)), cur.x to cur.y) {
+          put(active, cur.copy(z = if (it.first == .5f) 1f else 3f, x = it.first, y = it.second)) }
+        Knob("Left / right", cur.x, 0f..1f) { put(active, cur.copy(x = it)) }
+        Knob("Up / down", cur.y, 0f..1f) { put(active, cur.copy(y = it)) }
+      } else {
+        Knob("Zoom %.1f×".format(cur.z), cur.z, 1f..8f) { put(active, cur.copy(z = it)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedButton({ put(active, cur.copy(flip = !cur.flip)) }) { Text("Flip") }
+          OutlinedButton({ put(active, Panel()) }) { Text("Reset") }
+        }
       }
+    } else if (tab == 1) {
+      Text("Output size")
+      Chips(listOf("9:16" to 0, "4:5" to 1, "1:1" to 2, "16:9" to 3), x.aspect) { fx(x.copy(aspect = it)) }
+      Chips(listOf("Split" to false, "Cam" to true), p.cam) { set(p.copy(cam = it)) }
+      if (!p.cam) Chips(listOf("40 / 60" to .4f, "45 / 55" to .45f, "50 / 50" to .5f), p.ratio) { set(p.copy(ratio = it)) }
+      Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+        Tool(if (lock) Icons.Filled.Lock else Icons.Filled.LockOpen, "Lock ratio", lock) { lock = !lock }
+        Tool(Icons.Filled.SwapVert, "Swap", false) { set(p.copy(top = p.bot, bot = p.top)) }
+        Tool(Icons.Filled.GridView, "Grid", grid) { grid = !grid }
+        Tool(Icons.Filled.CropFree, "Safe area", safe) { safe = !safe }
+      }
+    } else if (tab == 2) {
+      if (part == 0) {
+        Toggle("Burn subtitles", p.subs) { set(p.copy(subs = it)) }
+        Toggle("Karaoke", x.kar) { fx(x.copy(kar = it)) }
+        Chips(listOf("Clean" to 0, "TikTok Pop" to 1, "Neon" to 2), p.style) { set(p.copy(style = it)) }
+      } else if (part == 1) {
+        var wrong by remember { mutableStateOf("") }
+        var right by remember { mutableStateOf("") }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+          OutlinedTextField(wrong, { wrong = it }, Modifier.weight(1f), singleLine = true, label = { Text("Wrong") })
+          OutlinedTextField(right, { right = it }, Modifier.weight(1f), singleLine = true, label = { Text("Fix") })
+          TextButton({ change(clip.copy(lines = clip.lines.map { it.copy(text = it.text.replace(wrong, right, true)) })) }, enabled = wrong.isNotBlank()) { Text("All") }
+        }
+        if (clip.lines.isEmpty()) Text("No captions loaded for this clip yet")
+        clip.lines.forEachIndexed { i, l ->
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ seek(((l.s - clip.s) * 1000).toInt()) }) { val t = (l.s - clip.s).toInt().coerceAtLeast(0); Text("%d:%02d".format(t / 60, t % 60)) }
+            OutlinedTextField(l.text, { v -> change(clip.copy(lines = clip.lines.toMutableList().also { it[i] = l.copy(text = v) })) }, Modifier.weight(1f))
+          }
+        }
+      } else {
+        Knob("Size", x.subSize, 50f..130f) { fx(x.copy(subSize = it)) }
+        Knob("Height", x.subY, .05f..(.95f)) { fx(x.copy(subY = it)) }
+        Knob("Sync %+.1fs".format(x.off), x.off, -2f..2f) { fx(x.copy(off = it)) }
+      }
+    } else if (tab == 3) {
+      var tts by remember { mutableStateOf<android.speech.tts.TextToSpeech?>(null) }
+      var warn by remember { mutableStateOf("") }
+      val scope = rememberCoroutineScope()
+      DisposableEffect(Unit) { onDispose { tts?.shutdown() } }
+      if (part == 0) {
+        Toggle("Show hook", x.hookOn) { fx(x.copy(hookOn = it)) }
+        OutlinedTextField(clip.hook, { change(clip.copy(hook = it)) }, Modifier.fillMaxWidth(), label = { Text("Hook text") })
+      } else if (part == 1) {
+        Toggle("Freeze video during hook", x.freeze) { fx(x.copy(freeze = it)) }
+        Toggle("Read hook aloud (TTS)", x.tts) { fx(x.copy(tts = it)) }
+        OutlinedButton({ scope.launch { try { val v = tts ?: voice(c).also { tts = it }; v.speak(clip.hook, 0, null, "test"); warn = "" } catch (e: Exception) { warn = e.message ?: "TTS failed" } } }) { Text("Test voice") }
+        if (warn.isNotEmpty()) Text(warn)
+      } else {
+        Knob("Size", x.hookSize, 60f..160f) { fx(x.copy(hookSize = it)) }
+        Knob("Height", x.hookY, .05f..(.95f)) { fx(x.copy(hookY = it)) }
+      }
+    } else {
+      val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
+        if (u != null) runCatching {
+          val f = java.io.File(c.filesDir, "wm_${System.currentTimeMillis()}.png")
+          c.contentResolver.openInputStream(u)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
+          set(now.copy(fx = now.fx.copy(wmImg = f.path)))
+        } }
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton({ pick.launch("image/*") }) { Text("Import image") }
+        if (x.wmImg.isNotEmpty()) TextButton({ fx(x.copy(wmImg = "")) }) { Text("Remove") }
+      }
+      OutlinedTextField(x.wmText, { fx(x.copy(wmText = it)) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Channel name") })
+      Knob("Image size", x.wmSize, .08f..(.5f)) { fx(x.copy(wmSize = it)) }
     }
-  } else if (tab == 3) {
-    var tts by remember { mutableStateOf<android.speech.tts.TextToSpeech?>(null) }
-    var warn by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    DisposableEffect(Unit) { onDispose { tts?.shutdown() } }
-    Toggle("Show hook", x.hookOn) { fx(x.copy(hookOn = it)) }
-    OutlinedTextField(clip.hook, { change(clip.copy(hook = it)) }, Modifier.fillMaxWidth(), label = { Text("Hook text") })
-    Toggle("Freeze video during hook", x.freeze) { fx(x.copy(freeze = it)) }
-    Toggle("Read hook aloud (TTS)", x.tts) { fx(x.copy(tts = it)) }
-    OutlinedButton({ scope.launch { try { val v = tts ?: voice(c).also { tts = it }; v.speak(clip.hook, 0, null, "test"); warn = "" } catch (e: Exception) { warn = e.message ?: "TTS failed" } } }) { Text("Test voice") }
-    if (warn.isNotEmpty()) Text(warn)
-    Knob("Size", x.hookSize, 60f..160f) { fx(x.copy(hookSize = it)) }
-    Knob("Height", x.hookY, .05f..(.95f)) { fx(x.copy(hookY = it)) }
-  } else {
-    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
-      if (u != null) runCatching {
-        val f = java.io.File(c.filesDir, "wm_${System.currentTimeMillis()}.png")
-        c.contentResolver.openInputStream(u)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
-        set(now.copy(fx = now.fx.copy(wmImg = f.path)))
-      } }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedButton({ pick.launch("image/*") }) { Text("Import image") }
-      if (x.wmImg.isNotEmpty()) TextButton({ fx(x.copy(wmImg = "")) }) { Text("Remove image") }
-    }
-    OutlinedTextField(x.wmText, { fx(x.copy(wmText = it)) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Channel name") })
-    Knob("Image size", x.wmSize, .08f..(.5f)) { fx(x.copy(wmSize = it)) }
-    Text("Drag the watermark on the preview to move it.")
-  }
   }
 }
 
@@ -273,15 +295,15 @@ import kotlinx.coroutines.*
 }
 
 /** Hook, subtitle and watermark drawn over the 225 x 400 dp preview; drag to move. */
-@Composable fun BoxScope.Overlay(p: Project, k: Clip, time: Double, hook: Boolean, set: (Fx) -> Unit) {
+@Composable fun BoxScope.Overlay(p: Project, k: Clip, time: Double, hook: Boolean, pw: Float, ph: Float, set: (Fx) -> Unit) {
   val d = LocalDensity.current
   val x = p.fx; val now by rememberUpdatedState(x); val send by rememberUpdatedState(set)
-  val w = with(d) { 225.dp.toPx() }; val h = with(d) { 400.dp.toPx() }
-  fun size(px: Float) = with(d) { (px * 225f / 1080f * .85f).dp.toSp() }
+  val w = with(d) { pw.dp.toPx() }; val h = with(d) { ph.dp.toPx() }
+  fun size(px: Float) = with(d) { (px * pw / p.fx.w * .85f).dp.toSp() }
   fun at(px: Float, py: Float, move: (Float, Float) -> Unit) = Modifier.align(Alignment.TopStart)
     .layout { m, cons -> val q = m.measure(cons.copy(minWidth = 0, minHeight = 0))
       layout(0, 0) { q.place((px * w - q.width / 2).toInt(), (py * h - q.height / 2).toInt()) } }
-    .pointerInput(Unit) { detectDragGestures { change, drag -> change.consume(); move(drag.x / w, drag.y / h) } }
+    .pointerInput(pw, ph) { detectDragGestures { change, drag -> change.consume(); move(drag.x / w, drag.y / h) } }
   fun snap(v: Float) = v.coerceIn(.04f, .96f)
   val look = TextStyle(fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, shadow = Shadow(Color.Black, blurRadius = 8f))
   if (hook && x.hookOn && k.hook.isNotBlank()) Text(k.hook, at(.5f, x.hookY) { _, dy -> send(now.copy(hookY = snap(now.hookY + dy))) },
@@ -295,8 +317,8 @@ import kotlinx.coroutines.*
     at(.5f, x.subY) { _, dy -> send(now.copy(subY = snap(now.subY + dy))) }, color = Color.White, fontSize = size(x.subSize), style = look)
   val bmp = remember(x.wmImg) { if (x.wmImg.isEmpty()) null else android.graphics.BitmapFactory.decodeFile(x.wmImg)?.asImageBitmap() }
   val drag = { dx: Float, dy: Float -> send(now.copy(wmX = snap(now.wmX + dx), wmY = snap(now.wmY + dy))) }
-  if (bmp != null) Image(bmp, null, at(x.wmX, x.wmY, drag).width((225 * x.wmSize).dp))
+  if (bmp != null) Image(bmp, null, at(x.wmX, x.wmY, drag).width((pw * x.wmSize).dp))
   if (x.wmText.isNotBlank()) Text(x.wmText, at(x.wmX, x.wmY + if (bmp == null) 0f else x.wmSize * .36f, drag), color = Color.White.copy(alpha = .75f), fontSize = size(44f), style = look)
 }
 
-@Composable fun sliderColors() = SliderDefaults.colors(inactiveTrackColor = Color(0xFF14532D))
+@Composable fun sliderColors() = SliderDefaults.colors(inactiveTrackColor = Color(0xFF4A4A4A))

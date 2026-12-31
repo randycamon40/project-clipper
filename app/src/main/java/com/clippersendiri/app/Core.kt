@@ -20,10 +20,12 @@ data class Clip(val s: Int, val e: Int, val hook: String, val score: Int, val on
 data class Line(val s: Double, val e: Double, val text: String, val at: List<Double>)
 data class Fx(val hookOn: Boolean = true, val freeze: Boolean = false, val tts: Boolean = false, val hookY: Float = .45f, val hookSize: Float = 100f,
   val subY: Float = .8f, val subSize: Float = 84f, val kar: Boolean = true, val off: Float = 0f, val wmImg: String = "", val wmText: String = "",
-  val wmX: Float = .78f, val wmY: Float = .07f, val wmSize: Float = .2f)
-fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize))
+  val wmX: Float = .78f, val wmY: Float = .07f, val wmSize: Float = .2f, val aspect: Int = 0) {
+  val w get() = if (aspect == 3) 1920 else 1080
+  val h get() = listOf(1920, 1350, 1080, 1080)[aspect.coerceIn(0, 3)] }
+fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect))
 fun fx(a: JSONArray?) = if (a == null) Fx() else a.run { fun f(i: Int) = getDouble(i).toFloat()
-  Fx(getBoolean(0), getBoolean(1), getBoolean(2), f(3), f(4), f(5), f(6), getBoolean(7), f(8), getString(9), getString(10), f(11), f(12), f(13)) }
+  Fx(getBoolean(0), getBoolean(1), getBoolean(2), f(3), f(4), f(5), f(6), getBoolean(7), f(8), getString(9), getString(10), f(11), f(12), f(13), optInt(14)) }
 data class Project(val url: String = "", val title: String = "", val thumb: String = "", val dur: Int = 0, val local: Boolean = false,
   val clips: List<Clip> = emptyList(), val ratio: Float = .45f, val top: Panel = Panel(3f, 1f, 1f), val bot: Panel = Panel(),
   val cam: Boolean = false, val q: Int = 1080, val subs: Boolean = true, val style: Int = 0, val full: Boolean = false, val fx: Fx = Fx()) { val whole get() = local || full }
@@ -98,7 +100,7 @@ object Engine {
         .addOption("--merge-output-format", "mp4").addOption("-o", f.absolutePath)
       if (!p.full) r.addOption("--download-sections", "*${k.s}-${k.e}").addOption("--force-keyframes-at-cuts")
       if (client != null) r.addOption("--extractor-args", "youtube:player_client=$client")
-      YoutubeDL.getInstance().execute(r, "dl") { pc, _, _ -> say("Downloading ${pc.toInt().coerceAtLeast(0)}%") }
+      YoutubeDL.getInstance().execute(r, "dl") { pc, _, line -> say("Downloading ${pc.toInt().coerceAtLeast(0)}%\n${line.takeLast(90)}") }
       check(f.length() > 0) { "Download failed." }
     }
     var error: Exception? = null
@@ -169,7 +171,7 @@ private suspend fun speakToFile(c: Context, text: String, f: File) {
 class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWorker(c, args) {
   private fun notice(t: String): ForegroundInfo {
     c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("r", "Render", NotificationManager.IMPORTANCE_LOW))
-    val n = Notification.Builder(c, "r").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Clipper Sendiri").setContentText(t).build()
+    val n = Notification.Builder(c, "r").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("KlipKat").setContentText(t).build()
     return ForegroundInfo(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
   }
   private var shown = ""
@@ -186,7 +188,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       val p = project(File(c.filesDir, "job.json").readText())
       val list = p.clips.filter { it.on }
       val uris = list.mapIndexed { i, k -> render(p, if (p.subs && !p.local && k.lines.isEmpty()) k.copy(lines = Engine.lines(c, p, k)) else k, "${i + 1}/${list.size}") }
-      Result.success(workDataOf("m" to "Saved to Movies/ClipperSendiri", "uris" to uris.toTypedArray()))
+      Result.success(workDataOf("m" to "Saved to Movies/KlipKat", "uris" to uris.toTypedArray()))
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) { Result.failure(workDataOf("m" to (e.message ?: "Render failed").takeLast(400))) }
   }
@@ -194,9 +196,9 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     val x = p.fx
     fun t(s: Double) = "%d:%02d:%05.2f".format(Locale.US, (s / 3600).toInt(), (s / 60).toInt() % 60, s % 60)
     fun clean(s: String) = s.replace("{", "(").replace("}", ")").replace("\\", "/").replace("\n", " ")
-    fun pos(px: Float, py: Float) = "{\\pos(${(px * 1080).toInt()},${(py * 1920).toInt()})}"
+    fun pos(px: Float, py: Float) = "{\\pos(${(px * x.w).toInt()},${(py * x.h).toInt()})}"
     val color = if (p.style == 2) "&H9AFF22&" else "&H15CCFA&"
-    val b = StringBuilder("[Script Info]\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n[V4+ Styles]\n" +
+    val b = StringBuilder("[Script Info]\nPlayResX: ${x.w}\nPlayResY: ${x.h}\nWrapStyle: 0\n[V4+ Styles]\n" +
       "Format: Name,Fontname,Fontsize,PrimaryColour,OutlineColour,Bold,BorderStyle,Outline,Alignment,MarginL,MarginR,MarginV\n" +
       "Style: C,Roboto,${x.subSize.toInt()},&H00FFFFFF,&H00000000,1,1,7,5,60,60,0\n" +
       "Style: H,Roboto,${x.hookSize.toInt()},&H0015CCFA,&H00000000,1,1,10,5,60,60,0\n" +
@@ -222,8 +224,8 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     val m = MediaMetadataRetriever().apply { setDataSource(src.path) }
     val f = m.getFrameAtTime(0)!!
     val sound = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"; m.release()
-    fun part(pn: Panel, h: Int): String { val r = crop(f.width, f.height, 1080f / h, pn)
-      return "crop=${r[2]}:${r[3]}:${r[0]}:${r[1]},scale=1080:$h,setsar=1" + if (pn.flip) ",hflip" else "" }
+    fun part(pn: Panel, h: Int): String { val r = crop(f.width, f.height, p.fx.w.toFloat() / h, pn)
+      return "crop=${r[2]}:${r[3]}:${r[0]}:${r[1]},scale=${p.fx.w}:$h,setsar=1" + if (pn.flip) ",hflip" else "" }
     val x = p.fx; val len = k.e - k.s
     val hooked = x.hookOn && k.hook.isNotBlank()
     var spoken = 0.0
@@ -233,13 +235,13 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       spoken = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() / 1000.0; r.release() } else null
     val hold = if (hooked && x.freeze) (if (talk != null) spoken + .3 else 3.0) else 0.0
     val image = x.wmImg.takeIf { it.isNotEmpty() && File(it).exists() }
-    val th = (1920 * p.ratio / 2).toInt() * 2
-    var graph = if (p.cam) "[0:v]${part(p.top, 1920)}[m]"
-      else "[0:v]split[a][b];[a]${part(p.top, th)}[t];[b]${part(p.bot, 1920 - th)}[u];[t][u]vstack[m]"
+    val th = (x.h * p.ratio / 2).toInt() * 2
+    var graph = if (p.cam) "[0:v]${part(p.top, x.h)}[m]"
+      else "[0:v]split[a][b];[a]${part(p.top, th)}[t];[b]${part(p.bot, x.h - th)}[u];[t][u]vstack[m]"
     var last0 = "[m]"
     if (image != null) {
-      val w = (1080 * x.wmSize).toInt() / 2 * 2
-      graph += ";[${if (talk != null) 2 else 1}:v]scale=$w:-2[i];[m][i]overlay=${(x.wmX * 1080).toInt()}-w/2:${(x.wmY * 1920).toInt()}-h/2[w]"
+      val w = (x.w * x.wmSize).toInt() / 2 * 2
+      graph += ";[${if (talk != null) 2 else 1}:v]scale=$w:-2[i];[m][i]overlay=${(x.wmX * x.w).toInt()}-w/2:${(x.wmY * x.h).toInt()}-h/2[w]"
       last0 = "[w]"
     }
     val wait = if (hold > 0) "tpad=start_mode=clone:start_duration=$hold," else ""
@@ -272,7 +274,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       check(proc.waitFor() == 0) { "FFmpeg: $last" }
     } finally { proc.destroy() }
     val v = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, "clip_${System.currentTimeMillis()}.mp4")
-      put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/ClipperSendiri") }
+      put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/KlipKat") }
     val uri = c.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)!!
     c.contentResolver.openOutputStream(uri)!!.use { o -> out.inputStream().use { it.copyTo(o) } }
     out.delete()

@@ -27,17 +27,18 @@ import java.io.File
 
 @Composable fun Header(title: String, back: (() -> Unit)?, gear: (() -> Unit)? = null) = Row(verticalAlignment = Alignment.CenterVertically) {
   if (back != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-  else Box(Modifier.padding(end = 12.dp).size(40.dp).background(Color(0xFF12A866), RoundedCornerShape(10.dp)), Alignment.Center) { Icon(Icons.Filled.ContentCut, null, tint = Color.White) }
-  Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+  else Box(Modifier.padding(end = 12.dp).size(40.dp).background(Color(0xFFE60023), RoundedCornerShape(10.dp)), Alignment.Center) { Icon(Icons.Filled.ContentCut, null, tint = Color.White) }
+  Text(" ${title.uppercase()} ", Modifier.background(Color.White, CutCornerShape(topStart = 10.dp, bottomEnd = 14.dp)).padding(horizontal = 6.dp, vertical = 2.dp), color = Color.Black,
+    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
   if (gear != null) { Spacer(Modifier.weight(1f)); IconButton(gear) { Icon(Icons.Filled.Settings, "Settings") } }
 }
-@Composable fun BottomBar(tab: Int, f: (Int) -> Unit) = NavigationBar(containerColor = Color(0xFF0A2A1C)) {
+@Composable fun BottomBar(tab: Int, f: (Int) -> Unit) = NavigationBar(containerColor = Color(0xFF141414)) {
   listOf(Triple(0, Icons.Filled.Home, "Home"), Triple(4, Icons.Filled.TrackChanges, "Radar"), Triple(1, Icons.Filled.Description, "Drafts"),
     Triple(2, Icons.Filled.History, "History"), Triple(3, Icons.Filled.Settings, "Settings")).forEach { (i, icon, name) ->
     NavigationBarItem(tab == i, { f(i) }, { Icon(icon, name) }, label = { Text(name) }) }
 }
 @Composable fun Step(n: Int, title: String) = Row(verticalAlignment = Alignment.CenterVertically) {
-  Box(Modifier.size(28.dp).background(MaterialTheme.colorScheme.primary, CircleShape), Alignment.Center) { Text("$n", color = Color(0xFF04120D), fontWeight = FontWeight.Bold) }
+  Box(Modifier.size(28.dp).background(MaterialTheme.colorScheme.primary, CircleShape), Alignment.Center) { Text("$n", color = Color(0xFF0A0A0A), fontWeight = FontWeight.Bold) }
   Text("  $title", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 }
 
@@ -100,7 +101,7 @@ import java.io.File
   val list = remember(version) {
     val out = mutableListOf<Pair<String, Uri>>()
     val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-    c.contentResolver.query(base, arrayOf("_id", "_display_name"), "relative_path LIKE ?", arrayOf("Movies/ClipperSendiri%"), "date_added DESC")?.use {
+    c.contentResolver.query(base, arrayOf("_id", "_display_name"), "relative_path LIKE ?", arrayOf("Movies/KlipKat%"), "date_added DESC")?.use {
       while (it.moveToNext()) out += it.getString(1) to ContentUris.withAppendedId(base, it.getLong(0)) }
     out
   }
@@ -141,12 +142,12 @@ import java.io.File
 }
 
 @Composable fun AppTheme(body: @Composable () -> Unit) {
-  val mint = Color(0xFF22FF9A); val dark = Color(0xFF04120D); val card = Color(0xFF0A1F16); val text = Color(0xFFF0FDF4)
-  MaterialTheme(darkColorScheme(primary = mint, onPrimary = dark, secondaryContainer = mint, onSecondaryContainer = dark,
-    background = dark, surface = dark, onBackground = text, onSurface = text, surfaceVariant = card, onSurfaceVariant = Color(0xFF86A895),
+  val mint = Color(0xFFE60023); val dark = Color(0xFF0A0A0A); val card = Color(0xFF181818); val text = Color(0xFFF0FDF4)
+  MaterialTheme(darkColorScheme(primary = mint, onPrimary = Color.White, secondaryContainer = mint, onSecondaryContainer = Color.White,
+    background = dark, surface = dark, onBackground = text, onSurface = text, surfaceVariant = card, onSurfaceVariant = Color(0xFFB8B8B8),
     surfaceContainer = card, surfaceContainerHigh = card, surfaceContainerHighest = card, surfaceContainerLow = card,
-    outline = Color(0xFF14532D), outlineVariant = Color(0xFF14532D)),
-    shapes = Shapes(extraSmall = RoundedCornerShape(20.dp), small = RoundedCornerShape(16.dp), medium = RoundedCornerShape(22.dp)), content = body)
+    outline = Color(0xFF4A4A4A), outlineVariant = Color(0xFF4A4A4A)),
+    shapes = Shapes(extraSmall = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp), small = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp), medium = CutCornerShape(topStart = 18.dp, bottomEnd = 18.dp)), content = body)
 }
 
 @Composable fun Home(p: Project, busy: Boolean, open: (String) -> Unit, search: (String, (List<Found>) -> Unit) -> Unit,
@@ -156,9 +157,9 @@ import java.io.File
   var q by remember { mutableStateOf("") }
   var results by remember { mutableStateOf(listOf<Found>()) }
   val valid = url.startsWith("http") || "youtu" in url
-  val fill = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color(0xFF0A1F16), focusedContainerColor = Color(0xFF0A1F16))
+  val fill = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color(0xFF181818), focusedContainerColor = Color(0xFF181818))
   Column(Modifier.drawBehind {
-    val step = 32.dp.toPx(); val line = Color(0x1422FF9A)
+    val step = 32.dp.toPx(); val line = Color(0x14E60023)
     var x = 0f; while (x < size.width) { drawLine(line, Offset(x, 0f), Offset(x, size.height)); x += step }
     var y = 0f; while (y < size.height) { drawLine(line, Offset(0f, y), Offset(size.width, y)); y += step }
   }, Arrangement.spacedBy(14.dp)) {

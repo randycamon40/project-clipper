@@ -21,8 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
 
-private val Mint = Color(0xFF22FF9A); private val Dark = Color(0xFF04120D); private val Surf = Color(0xFF0A1F16)
-private val Edge = Color(0xFF14532D); private val Gold = Color(0xFFFACC15); private val Muted = Color(0xFF86A895)
+private val Mint = Color(0xFFE60023); private val Dark = Color(0xFF0A0A0A); private val Surf = Color(0xFF181818)
+private val Edge = Color(0xFF4A4A4A); private val Gold = Color(0xFFFACC15); private val Muted = Color(0xFFB8B8B8)
 
 @Composable fun Choose(p: Project, busy: Boolean, find: (String) -> Unit, use: (List<Clip>) -> Unit) {
   val c = LocalContext.current; val board = LocalClipboardManager.current
@@ -30,10 +30,14 @@ private val Edge = Color(0xFF14532D); private val Gold = Color(0xFFFACC15); priv
   var api by remember { mutableStateOf(false) }
   var menu by remember { mutableStateOf(false) }
   var len by remember { mutableStateOf("60-120") }
+  var count by remember { mutableStateOf(3) }
+  var min by remember { mutableStateOf("30") }
+  var max by remember { mutableStateOf("90") }
   var hint by remember { mutableStateOf("") }
   var answer by remember { mutableStateOf("") }
   var copied by remember { mutableStateOf(false) }
-  val ask = "Find the 3-5 best moments in this video for Shorts, each $len seconds, non-overlapping, starting and ending on complete sentences or reactions. Only use 00:00:00 to ${hms(p.dur)}. Hook text uses the video's language. $hint\nReply with ONLY one line of JSON, no explanation:\n{\"clips\":[{\"start_time\":\"00:01:05\",\"end_time\":\"00:01:48\",\"hook_text\":\"short title\",\"score\":90}]}"
+  val span = if (len == "custom") "${min.toIntOrNull() ?: 30}-${max.toIntOrNull() ?: 90}" else len
+  val ask = "Find the $count best moments in this video for Shorts, each $span seconds, non-overlapping, starting and ending on complete sentences or reactions. Only use 00:00:00 to ${hms(p.dur)}. Hook text uses the video's language. $hint\nReply with ONLY one line of JSON, no explanation:\n{\"clips\":[{\"start_time\":\"00:01:05\",\"end_time\":\"00:01:48\",\"hook_text\":\"short title\",\"score\":90}]}"
   Row(verticalAlignment = Alignment.CenterVertically) {
     if (p.thumb.isNotEmpty()) AsyncImage(p.thumb, null, Modifier.padding(end = 12.dp).size(140.dp, 80.dp).clip(RoundedCornerShape(16.dp)))
     Column { Text(p.title, fontWeight = FontWeight.Bold, maxLines = 3); Text(hms(p.dur), color = Muted) }
@@ -52,7 +56,14 @@ private val Edge = Color(0xFF14532D); private val Gold = Color(0xFFFACC15); priv
         DropdownMenuItem({ Text("AI provider (from Settings)") }, { api = true; menu = false })
       }
     }
-    Chips(listOf("Podcast 60-120s" to "60-120", "Gaming 20-45s" to "20-45"), len) { len = it; copied = false }
+    Text("Number of clips")
+    Chips((2..10).map { "$it" to it }, count) { count = it; copied = false }
+    Text("Length of each clip")
+    Chips(listOf("15-30s" to "15-30", "20-45s" to "20-45", "30-60s" to "30-60", "1-2 min" to "60-120", "Custom" to "custom"), len) { len = it; copied = false }
+    if (len == "custom") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      OutlinedTextField(min, { min = it; copied = false }, Modifier.weight(1f), singleLine = true, label = { Text("Min seconds") })
+      OutlinedTextField(max, { max = it; copied = false }, Modifier.weight(1f), singleLine = true, label = { Text("Max seconds") })
+    }
     OutlinedTextField(hint, { hint = it; copied = false }, Modifier.fillMaxWidth(), label = { Text("AI instruction (optional)") })
   }
   if (!manual && api) {
@@ -120,7 +131,7 @@ private val Edge = Color(0xFF14532D); private val Gold = Color(0xFFFACC15); priv
     Button(render, enabled = ready) { Icon(Icons.Filled.Download, null); Text(" Render") }
   }
 @Composable fun Tag(t: String, m: Modifier) =
-  Text(t, m.background(Mint, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), color = Dark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+  Text(t, m.background(Mint, CutCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 3.dp), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
 @Composable fun Tool(icon: ImageVector, name: String, on: Boolean, act: () -> Unit) = Column(Modifier.clickable(onClick = act), horizontalAlignment = Alignment.CenterHorizontally) {
   Box(Modifier.size(44.dp).background(if (on) Edge else Surf, RoundedCornerShape(12.dp)), Alignment.Center) { Icon(icon, name) }
   Text(name, style = MaterialTheme.typography.labelMedium)
@@ -136,4 +147,32 @@ private val Edge = Color(0xFF14532D); private val Gold = Color(0xFFFACC15); priv
     drawLine(Color.White, Offset(size.width * i / 3, 0f), Offset(size.width * i / 3, size.height), alpha = .4f)
     drawLine(Color.White, Offset(0f, size.height * i / 3), Offset(size.width, size.height * i / 3), alpha = .4f)
   }
+}
+
+@Composable fun Seg(items: List<String>, sel: Int, f: (Int) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+  items.forEachIndexed { i, n -> Box(Modifier.weight(1f).height(38.dp).clip(CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp))
+    .background(if (i == sel) Color(0xFFE60023) else Color(0xFF242424)).clickable { f(i) }, Alignment.Center) {
+    Text(n, color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge) } }
+}
+
+/** Download status with elapsed time and bytes on disk, so a 0% stage still shows life. */
+@Composable fun Loading(state: String, prefix: String, seconds: Int, cancel: () -> Unit) {
+  val c = LocalContext.current
+  var time by remember { mutableStateOf(0) }
+  var bytes by remember { mutableStateOf(0L) }
+  LaunchedEffect(prefix) { while (true) {
+    bytes = c.cacheDir.listFiles()?.filter { it.name.startsWith(prefix) }?.sumOf { it.length() } ?: 0L
+    kotlinx.coroutines.delay(1000); time++ } }
+  val percent = Regex("(\\d+)%").find(state)?.groupValues?.get(1)?.toInt() ?: 0
+  val step = when { state.startsWith("Updating") -> 0; state.startsWith("Downloading (") -> 1; state.startsWith("Downloading") -> 2; else -> 0 }
+  Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
+    Text("Getting your clip (${seconds}s)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+    listOf("Prepare downloader", "Connect to YouTube", "Download section").forEachIndexed { i, n ->
+      Text((if (i < step) "✓  " else if (i == step) "▶  " else "•  ") + n, color = if (i <= step) Color.White else Muted) }
+    if (percent > 0) LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth().height(10.dp))
+    else LinearProgressIndicator(Modifier.fillMaxWidth().height(10.dp))
+    Text("%s%.1f MB received · %d:%02d elapsed".format(if (percent > 0) "$percent% · " else "", bytes / 1_000_000f, time / 60, time % 60), color = Gold)
+    Text(state, color = Muted, style = MaterialTheme.typography.bodySmall)
+    OutlinedButton(cancel) { Text("Cancel") }
+  } }
 }
