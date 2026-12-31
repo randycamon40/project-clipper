@@ -1,7 +1,7 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 android {
   namespace = "com.clippersendiri.app"; compileSdk = 35
-  defaultConfig { applicationId = "com.clippersendiri.app"; minSdk = 29; targetSdk = 35; versionCode = 4; versionName = "1.3"
+  defaultConfig { applicationId = "com.clippersendiri.app"; minSdk = 29; targetSdk = 35; versionCode = 5; versionName = "1.4"
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } }
   signingConfigs { getByName("debug") { storeFile = file("debug.p12"); storeType = "pkcs12"; storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" } }
   buildFeatures { compose = true }
@@ -15,6 +15,7 @@ dependencies {
   implementation("androidx.compose.material:material-icons-extended")
   implementation("androidx.activity:activity-compose:1.9.3")
   implementation("androidx.work:work-runtime-ktx:2.10.0")
+  implementation("androidx.security:security-crypto:1.0.0")
   implementation("io.coil-kt:coil-compose:2.7.0")
   implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
   implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
