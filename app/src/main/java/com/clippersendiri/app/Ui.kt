@@ -21,8 +21,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
 
-private val Mint = Color(0xFFE60023); private val Dark = Color(0xFF0A0A0A); private val Surf = Color(0xFF181818)
-private val Edge = Color(0xFF4A4A4A); private val Gold = Color(0xFFFACC15); private val Muted = Color(0xFFB8B8B8)
+private val Mint = Color(0xFFE60023); private val Dark = Color(0xFF0A0A0A); private val Surf get() = if (Look.light) Color(0xFFE2E2E2) else Color(0xFF181818)
+private val Edge get() = if (Look.light) Color(0xFFBBBBBB) else Color(0xFF4A4A4A)
+private val Gold get() = if (Look.light) Color(0xFF8A6100) else Color(0xFFFACC15)
+private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B8)
 
 @Composable fun Choose(p: Project, busy: Boolean, find: (String) -> Unit, use: (List<Clip>) -> Unit) {
   val c = LocalContext.current; val board = LocalClipboardManager.current
@@ -45,7 +47,7 @@ private val Edge = Color(0xFF4A4A4A); private val Gold = Color(0xFFFACC15); priv
   Row(Modifier.fillMaxWidth().border(1.dp, Edge, CircleShape)) {
     listOf("Manual time" to true, "Find moments" to false).forEach { (n, v) ->
       Box(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(if (manual == v) Mint else Color.Transparent).clickable { manual = v; answer = "" }, Alignment.Center) {
-        Text(n, color = if (manual == v) Dark else Color.White, fontWeight = FontWeight.Bold) } }
+        Text(n, color = if (manual == v) Dark else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) } }
   }
   if (!manual) {
     Box {
@@ -89,6 +91,7 @@ private val Edge = Color(0xFF4A4A4A); private val Gold = Color(0xFFFACC15); priv
 
 @Composable fun Review(p: Project, set: (Project) -> Unit, again: () -> Unit, take: () -> Unit) {
   var open by remember { mutableStateOf(-1) }
+  var play by remember { mutableStateOf(-1) }
   fun put(i: Int, k: Clip) = set(p.copy(clips = p.clips.toMutableList().also { it[i] = k }))
   val n = p.clips.count { it.on }
   Row(verticalAlignment = Alignment.CenterVertically) {
@@ -108,7 +111,9 @@ private val Edge = Color(0xFF4A4A4A); private val Gold = Color(0xFFFACC15); priv
         Column(Modifier.weight(1f)) { Text(k.hook.ifBlank { "Moment ${i + 1}" }, fontWeight = FontWeight.Bold); Text("${hms(k.s)} – ${hms(k.e)} · ${k.e - k.s}s", color = Muted) }
         Text("${k.score}", color = Gold, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
       }
-      if (p.thumb.isNotEmpty()) AsyncImage(p.thumb, null, Modifier.size(160.dp, 90.dp).clip(RoundedCornerShape(14.dp)))
+      if (play == i) Stream(p, k)
+      else if (p.thumb.isNotEmpty()) AsyncImage(p.thumb, null, Modifier.size(160.dp, 90.dp).clip(RoundedCornerShape(14.dp)).clickable { play = i })
+      TextButton({ play = if (play == i) -1 else i }) { Text(if (play == i) "■ Stop" else "▶ Putar") }
       TextButton({ open = if (open == i) -1 else i }) { Text(if (open == i) "Done" else "Edit") }
       if (open == i) {
         OutlinedTextField(k.hook, { put(i, k.copy(hook = it)) }, Modifier.fillMaxWidth(), label = { Text("Hook") })
@@ -168,7 +173,7 @@ private val Edge = Color(0xFF4A4A4A); private val Gold = Color(0xFFFACC15); priv
   Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
     Text("Getting your clip (${seconds}s)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
     listOf("Prepare downloader", "Connect to YouTube", "Download section").forEachIndexed { i, n ->
-      Text((if (i < step) "✓  " else if (i == step) "▶  " else "•  ") + n, color = if (i <= step) Color.White else Muted) }
+      Text((if (i < step) "✓  " else if (i == step) "▶  " else "•  ") + n, color = if (i <= step) MaterialTheme.colorScheme.onSurface else Muted) }
     if (percent > 0) LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth().height(10.dp))
     else LinearProgressIndicator(Modifier.fillMaxWidth().height(10.dp))
     Text("%s%.1f MB received · %d:%02d elapsed".format(if (percent > 0) "$percent% · " else "", bytes / 1_000_000f, time / 60, time % 60), color = Gold)

@@ -28,11 +28,11 @@ import java.io.File
 @Composable fun Header(title: String, back: (() -> Unit)?, gear: (() -> Unit)? = null) = Row(verticalAlignment = Alignment.CenterVertically) {
   if (back != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
   else Box(Modifier.padding(end = 12.dp).size(40.dp).background(Color(0xFFE60023), RoundedCornerShape(10.dp)), Alignment.Center) { Icon(Icons.Filled.ContentCut, null, tint = Color.White) }
-  Text(" ${title.uppercase()} ", Modifier.background(Color.White, CutCornerShape(topStart = 10.dp, bottomEnd = 14.dp)).padding(horizontal = 6.dp, vertical = 2.dp), color = Color.Black,
+  Text(" ${title.uppercase()} ", Modifier.background(MaterialTheme.colorScheme.onBackground, CutCornerShape(topStart = 10.dp, bottomEnd = 14.dp)).padding(horizontal = 6.dp, vertical = 2.dp), color = MaterialTheme.colorScheme.background,
     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
-  if (gear != null) { Spacer(Modifier.weight(1f)); IconButton(gear) { Icon(Icons.Filled.Settings, "Settings") } }
+  if (gear != null) { Spacer(Modifier.weight(1f)); IconButton(gear) { Icon(if (Look.light) Icons.Filled.DarkMode else Icons.Filled.LightMode, "Tema") } }
 }
-@Composable fun BottomBar(tab: Int, f: (Int) -> Unit) = NavigationBar(containerColor = Color(0xFF141414)) {
+@Composable fun BottomBar(tab: Int, f: (Int) -> Unit) = NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
   listOf(Triple(0, Icons.Filled.Home, "Home"), Triple(4, Icons.Filled.TrackChanges, "Radar"), Triple(1, Icons.Filled.Description, "Drafts"),
     Triple(2, Icons.Filled.History, "History"), Triple(3, Icons.Filled.Settings, "Settings")).forEach { (i, icon, name) ->
     NavigationBarItem(tab == i, { f(i) }, { Icon(icon, name) }, label = { Text(name) }) }
@@ -142,9 +142,9 @@ import java.io.File
 }
 
 @Composable fun AppTheme(body: @Composable () -> Unit) {
-  val mint = Color(0xFFE60023); val dark = Color(0xFF0A0A0A); val card = Color(0xFF181818); val text = Color(0xFFF0FDF4)
-  MaterialTheme(darkColorScheme(primary = mint, onPrimary = Color.White, secondaryContainer = mint, onSecondaryContainer = Color.White,
-    background = dark, surface = dark, onBackground = text, onSurface = text, surfaceVariant = card, onSurfaceVariant = Color(0xFFB8B8B8),
+  val mint = Color(0xFFE60023); val l = Look.light; val dark = if (l) Color(0xFFFAFAFA) else Color(0xFF0A0A0A); val card = if (l) Color(0xFFEDEDED) else Color(0xFF181818); val text = if (l) Color(0xFF141414) else Color(0xFFF0FDF4)
+  MaterialTheme((if (l) lightColorScheme() else darkColorScheme()).copy(primary = mint, onPrimary = Color.White, secondaryContainer = mint, onSecondaryContainer = Color.White,
+    background = dark, surface = dark, onBackground = text, onSurface = text, surfaceVariant = card, onSurfaceVariant = if (l) Color(0xFF555555) else Color(0xFFB8B8B8),
     surfaceContainer = card, surfaceContainerHigh = card, surfaceContainerHighest = card, surfaceContainerLow = card,
     outline = Color(0xFF4A4A4A), outlineVariant = Color(0xFF4A4A4A)),
     shapes = Shapes(extraSmall = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp), small = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp), medium = CutCornerShape(topStart = 18.dp, bottomEnd = 18.dp)), content = body)
@@ -157,7 +157,7 @@ import java.io.File
   var q by remember { mutableStateOf("") }
   var results by remember { mutableStateOf(listOf<Found>()) }
   val valid = url.startsWith("http") || "youtu" in url
-  val fill = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color(0xFF181818), focusedContainerColor = Color(0xFF181818))
+  val fill = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant, focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant)
   Column(Modifier.drawBehind {
     val step = 32.dp.toPx(); val line = Color(0x14E60023)
     var x = 0f; while (x < size.width) { drawLine(line, Offset(x, 0f), Offset(x, size.height)); x += step }
@@ -172,10 +172,10 @@ import java.io.File
     OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, colors = fill, placeholder = { Text("Search YouTube") },
       leadingIcon = { Icon(Icons.Filled.Search, null) }, trailingIcon = { TextButton({ search(q) { results = it } }, enabled = q.isNotBlank() && !busy) { Text("Go") } })
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      listOf(Triple(Icons.Filled.ContentCut, "Split", { mode(false) }), Triple(Icons.Filled.CameraAlt, "Cam", { mode(true) }),
+      listOf(Triple(Icons.Filled.ContentCut, "Split", { mode(false) }), Triple(Icons.Filled.CameraAlt, "Full", { mode(true) }),
         Triple(Icons.Filled.VideoLibrary, "Gallery", gallery), Triple(Icons.Filled.Refresh, "yt-dlp", update)).forEach { (icon, name, act) ->
         Card(onClick = act, enabled = !busy, modifier = Modifier.weight(1f).height(84.dp),
-          border = if (name == (if (p.cam) "Cam" else "Split")) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
+          border = if (name == (if (p.cam) "Full" else "Split")) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
           Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary); Text(name, fontWeight = FontWeight.Bold) } } } }
     results.forEach { v -> Card(onClick = { if (!busy) open(v.url) }, modifier = Modifier.fillMaxWidth()) {

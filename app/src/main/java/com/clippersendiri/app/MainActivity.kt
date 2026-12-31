@@ -32,7 +32,9 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
     if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
-    setContent { AppTheme { Surface(Modifier.fillMaxSize()) { App() } } }
+    Look.light = getSharedPreferences("draft", 0).getBoolean("light", false)
+    setContent { AppTheme { androidx.compose.runtime.SideEffect { if (Build.VERSION.SDK_INT >= 30) window.insetsController?.setSystemBarsAppearance(if (Look.light) 24 else 0, 24) }
+      Surface(Modifier.fillMaxSize()) { App() } } }
   }
 }
 
@@ -65,11 +67,30 @@ class MainActivity : ComponentActivity() {
     fresh()
     screen = 1 } }
 
-  Scaffold(bottomBar = { if (screen == 0) BottomBar(tab) { tab = it; msg = "" } }) { pad ->
+  val works by remember { WorkManager.getInstance(c).getWorkInfosByTagFlow("job") }.collectAsState(emptyList())
+  val renders by remember { WorkManager.getInstance(c).getWorkInfosForUniqueWorkFlow("render") }.collectAsState(emptyList())
+  val active = (works + renders).firstOrNull { !it.state.isFinished }
+  var was by remember { mutableStateOf<java.util.UUID?>(null) }
+  var ready by remember { mutableStateOf(false) }
+  LaunchedEffect(active?.id, works, renders) {
+    if (active != null) { was = active.id; ready = false }
+    else if (was != null) {
+      if (renders.any { it.id == was && it.state == WorkInfo.State.SUCCEEDED }) { tab = 2; screen = 0 }
+      else ready = works.any { it.id == was && it.state == WorkInfo.State.SUCCEEDED }
+      was = null
+    }
+  }
+  LaunchedEffect(screen, tab) { if (screen == 3 && tab == 0) ready = false }
+
+  Scaffold(floatingActionButton = { if ((active != null || ready) && !(screen == 3 && tab == 0))
+      FloatingActionButton({ tab = 0; screen = 3 }, shape = androidx.compose.foundation.shape.CircleShape) {
+        if (ready) Text("✓ 100%") else { val n = percent(active?.progress?.getString("m") ?: "")
+          if (n > 0) CircularProgressIndicator({ n / 100f }) else CircularProgressIndicator()
+          Text("$n%", style = MaterialTheme.typography.labelSmall) } } }, bottomBar = { if (screen == 0) BottomBar(tab) { tab = it; msg = "" } }) { pad ->
   Column(Modifier.fillMaxSize().padding(pad).padding(16.dp).then(if (tab == 0 && screen == 3) Modifier else Modifier.verticalScroll(key(screen, tab) { rememberScrollState() })), Arrangement.spacedBy(12.dp)) {
     if (tab > 0 || screen != 3) Header(if (tab == 4) "Viral Radar" else if (tab == 1) "Drafts" else if (tab == 2) "History" else if (tab == 3) "Settings" else listOf("KlipKat", "Choose Video Section", "Review moments", "Editor")[screen],
-      if (tab == 0 && screen > 0) { { screen--; msg = "" } } else null, if (tab == 0 && screen == 0) { { tab = 3 } } else null)
-    if (msg.isNotEmpty()) Text(msg, color = Color(0xFFFACC15))
+      if (tab == 0 && screen > 0) { { screen--; msg = "" } } else null, if (tab == 0 && screen == 0) { { Look.light = !Look.light; store.edit().putBoolean("light", Look.light).apply() } } else null)
+    if (msg.isNotEmpty()) Text(msg, color = if (Look.light) Color(0xFF8A6100) else Color(0xFFFACC15))
     if (tab == 4) Radar { tab = 0; open(it) }
     else if (tab == 1) Drafts(store, { k, d -> id = k; p = d; tab = 0; screen = if (d.clips.isEmpty()) 1 else 2 }) { k ->
       if (k == id) { val t = store.getString(k, null); p = if (t == null) Project() else project(t); if (t == null) { store.edit().remove("p").remove("id").apply(); fresh() } } }

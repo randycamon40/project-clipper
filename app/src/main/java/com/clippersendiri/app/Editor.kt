@@ -58,17 +58,24 @@ import kotlinx.coroutines.*
 
   val start = if (p.whole) clip.s * 1000 else 0
   val length = (clip.e - clip.s) * 1000
-  LaunchedEffect(p.url, clip.s, clip.e, p.q, p.full) {
-    bmp = null; live = null; playing = false; ready = false; at = 0; state = "Downloading preview…"
-    try { bmp = withContext(Dispatchers.IO) {
-      val f = Engine.section(c, p, clip) { state = it }
-      path = f.path
+  val file = Engine.target(c, p, clip)
+  val dlm = remember { WorkManager.getInstance(c) }
+  val dl by remember(file) { dlm.getWorkInfosForUniqueWorkFlow(file.name) }.collectAsState(emptyList())
+  var retry by remember { mutableStateOf(0) }
+  LaunchedEffect(file, retry) { bmp = null; live = null; playing = false; ready = false; at = 0
+    if (!p.local && file.length() == 0L) download(c, p, clip) }
+  val info0 = dl.firstOrNull()
+  LaunchedEffect(file, info0?.state, info0?.progress) {
+    state = info0?.outputData?.getString("m") ?: info0?.progress?.getString("m") ?: "Preparing…"
+    val f = if (p.local) java.io.File(p.url) else file
+    if (bmp == null && f.length() > 0) { path = f.path; bmp = withContext(Dispatchers.IO) {
       val m = MediaMetadataRetriever().apply { setDataSource(f.path) }
       m.getFrameAtTime(start * 1000L).also { m.release() } } }
-    catch (e: Exception) { state = friendly(e.message ?: "Preview failed") }
   }
   val still = bmp ?: return Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Header("Editor", back); Loading(state, "${if (p.full) "full" else "v"}${p.url.hashCode()}_${if (p.full) "" else "${clip.s}_"}", clip.e - clip.s) { YoutubeDL.getInstance().destroyProcessById("dl"); back() }
+    Header("Editor", back); Loading(state, "tmp_${file.nameWithoutExtension}", clip.e - clip.s) { dlm.cancelUniqueWork(file.name); YoutubeDL.getInstance().destroyProcessById("dl"); back() }
+    Big("Kembali, unduhan tetap jalan") { back() }
+    if (info0?.state == WorkInfo.State.FAILED) Big("Coba lagi") { retry++ }
     if (!p.whole && "403" in state) { Text("Download the full video, then cut it on the phone? This uses more data and storage.")
       Big("Download full video") { state = "Downloading full video…"; set(p.copy(full = true)) } }
   }
@@ -223,7 +230,7 @@ import kotlinx.coroutines.*
     } else if (tab == 1) {
       Text("Output size")
       Chips(listOf("9:16" to 0, "4:5" to 1, "1:1" to 2, "16:9" to 3), x.aspect) { fx(x.copy(aspect = it)) }
-      Chips(listOf("Split" to false, "Cam" to true), p.cam) { set(p.copy(cam = it)) }
+      Chips(listOf("Split screen" to false, "Full screen" to true), p.cam) { set(p.copy(cam = it, top = if (it && p.top == Panel(3f, 1f, 1f)) Panel() else p.top)) }
       if (!p.cam) Chips(listOf("40 / 60" to .4f, "45 / 55" to .45f, "50 / 50" to .5f), p.ratio) { set(p.copy(ratio = it)) }
       Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
         Tool(if (lock) Icons.Filled.Lock else Icons.Filled.LockOpen, "Lock ratio", lock) { lock = !lock }
@@ -233,6 +240,7 @@ import kotlinx.coroutines.*
       }
     } else if (tab == 2) {
       if (part == 0) {
+        Chips(fonts.mapIndexed { i, f -> f.first to i }, x.font) { fx(x.copy(font = it)) }
         Toggle("Burn subtitles", p.subs) { set(p.copy(subs = it)) }
         Toggle("Karaoke", x.kar) { fx(x.copy(kar = it)) }
         Chips(listOf("Clean" to 0, "TikTok Pop" to 1, "Neon" to 2), p.style) { set(p.copy(style = it)) }
@@ -262,6 +270,7 @@ import kotlinx.coroutines.*
       val scope = rememberCoroutineScope()
       DisposableEffect(Unit) { onDispose { tts?.shutdown() } }
       if (part == 0) {
+        Chips(fonts.mapIndexed { i, f -> f.first to i }, x.font) { fx(x.copy(font = it)) }
         Toggle("Show hook", x.hookOn) { fx(x.copy(hookOn = it)) }
         OutlinedTextField(clip.hook, { change(clip.copy(hook = it)) }, Modifier.fillMaxWidth(), label = { Text("Hook text") })
       } else if (part == 1) {
@@ -285,6 +294,8 @@ import kotlinx.coroutines.*
         if (x.wmImg.isNotEmpty()) TextButton({ fx(x.copy(wmImg = "")) }) { Text("Remove") }
       }
       OutlinedTextField(x.wmText, { fx(x.copy(wmText = it)) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Channel name") })
+      Knob("Kiri / kanan", x.wmX, .04f..(.96f)) { fx(x.copy(wmX = it)) }
+      Knob("Atas / bawah", x.wmY, .04f..(.96f)) { fx(x.copy(wmY = it)) }
       Knob("Image size", x.wmSize, .08f..(.5f)) { fx(x.copy(wmSize = it)) }
     }
   }
@@ -303,9 +314,9 @@ import kotlinx.coroutines.*
   fun at(px: Float, py: Float, move: (Float, Float) -> Unit) = Modifier.align(Alignment.TopStart)
     .layout { m, cons -> val q = m.measure(cons.copy(minWidth = 0, minHeight = 0))
       layout(0, 0) { q.place((px * w - q.width / 2).toInt(), (py * h - q.height / 2).toInt()) } }
-    .pointerInput(pw, ph) { detectDragGestures { change, drag -> change.consume(); move(drag.x / w, drag.y / h) } }
+    .pointerInput(pw, ph) { detectDragGestures { change, drag -> change.consume(); move(drag.x / w, drag.y / h) } }.padding(10.dp)
   fun snap(v: Float) = v.coerceIn(.04f, .96f)
-  val look = TextStyle(fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, shadow = Shadow(Color.Black, blurRadius = 8f))
+  val look = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.create(fonts[x.font].third, 0)), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, shadow = Shadow(Color.Black, blurRadius = 8f))
   if (hook && x.hookOn && k.hook.isNotBlank()) Text(k.hook, at(.5f, x.hookY) { _, dy -> send(now.copy(hookY = snap(now.hookY + dy))) },
     color = Color(0xFFFACC15), fontSize = size(x.hookSize), lineHeight = size(x.hookSize * 1.15f), style = look)
   val line = k.lines.lastOrNull { time - x.off >= it.s && time - x.off < it.e }

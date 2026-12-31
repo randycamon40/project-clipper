@@ -20,12 +20,12 @@ data class Clip(val s: Int, val e: Int, val hook: String, val score: Int, val on
 data class Line(val s: Double, val e: Double, val text: String, val at: List<Double>)
 data class Fx(val hookOn: Boolean = true, val freeze: Boolean = false, val tts: Boolean = false, val hookY: Float = .45f, val hookSize: Float = 100f,
   val subY: Float = .8f, val subSize: Float = 84f, val kar: Boolean = true, val off: Float = 0f, val wmImg: String = "", val wmText: String = "",
-  val wmX: Float = .78f, val wmY: Float = .07f, val wmSize: Float = .2f, val aspect: Int = 0) {
+  val wmX: Float = .78f, val wmY: Float = .07f, val wmSize: Float = .2f, val aspect: Int = 0, val font: Int = 0) {
   val w get() = if (aspect == 3) 1920 else 1080
   val h get() = listOf(1920, 1350, 1080, 1080)[aspect.coerceIn(0, 3)] }
-fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect))
+fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect, font))
 fun fx(a: JSONArray?) = if (a == null) Fx() else a.run { fun f(i: Int) = getDouble(i).toFloat()
-  Fx(getBoolean(0), getBoolean(1), getBoolean(2), f(3), f(4), f(5), f(6), getBoolean(7), f(8), getString(9), getString(10), f(11), f(12), f(13), optInt(14)) }
+  Fx(getBoolean(0), getBoolean(1), getBoolean(2), f(3), f(4), f(5), f(6), getBoolean(7), f(8), getString(9), getString(10), f(11), f(12), f(13), optInt(14), optInt(15)) }
 data class Project(val url: String = "", val title: String = "", val thumb: String = "", val dur: Int = 0, val local: Boolean = false,
   val clips: List<Clip> = emptyList(), val ratio: Float = .45f, val top: Panel = Panel(3f, 1f, 1f), val bot: Panel = Panel(),
   val cam: Boolean = false, val q: Int = 1080, val subs: Boolean = true, val style: Int = 0, val full: Boolean = false, val fx: Fx = Fx()) { val whole get() = local || full }
@@ -93,15 +93,18 @@ object Engine {
   @Synchronized fun section(c: Context, p: Project, k: Clip, say: (String) -> Unit): File {
     if (p.local) return File(p.url)
     init(c)
-    val f = File(c.cacheDir, if (p.full) "full${p.url.hashCode()}_${p.q}.mp4" else "v${p.url.hashCode()}_${k.s}_${k.e}_${p.q}.mp4")
-    if (f.length() > 0) return f
+    val done = target(c, p, k)
+    if (done.length() > 0) return done
+    c.cacheDir.listFiles()?.filter { it.name.startsWith("tmp_") }?.forEach { it.delete() }
+    val f = File(c.cacheDir, "tmp_" + done.name)
     fun get(client: String?) {
       val r = YoutubeDLRequest(p.url).addOption("-f", "bv*[height<=${p.q}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=${p.q}]+ba/b[height<=${p.q}]/b")
-        .addOption("--merge-output-format", "mp4").addOption("-o", f.absolutePath)
+        .addOption("--merge-output-format", "mp4").addOption("--no-continue").addOption("--retries", "10").addOption("--fragment-retries", "10")
+        .addOption("--downloader-args", "ffmpeg_i:-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5").addOption("-o", f.absolutePath)
       if (!p.full) r.addOption("--download-sections", "*${k.s}-${k.e}").addOption("--force-keyframes-at-cuts")
       if (client != null) r.addOption("--extractor-args", "youtube:player_client=$client")
       YoutubeDL.getInstance().execute(r, "dl") { pc, _, line -> say("Downloading ${pc.toInt().coerceAtLeast(0)}%\n${line.takeLast(90)}") }
-      check(f.length() > 0) { "Download failed." }
+      check(intact(f, if (p.full) p.dur else k.e - k.s)) { "Download incomplete." }
     }
     var error: Exception? = null
     val prefs = c.getSharedPreferences("ytdlp", 0)
@@ -114,12 +117,20 @@ object Engine {
     // Each client returns different stream URLs; the last try uses a fresh nightly yt-dlp.
     for ((n, client) in listOf(null, "web_safari", "android_vr").withIndex()) {
       try {
-        say("Downloading (try ${n + 1}/3)"); get(client); return f
+        say("Downloading (try ${n + 1}/3)"); get(client); check(f.renameTo(done)); return done
       } catch (e: YoutubeDL.CanceledException) { throw e }
       catch (e: Exception) { error = e; f.delete() }
     }
     throw Exception(friendly(error?.message ?: "Download failed") + " (yt-dlp ${YoutubeDL.getInstance().version(c)})" + stale)
   }
+  fun target(c: Context, p: Project, k: Clip) = File(c.cacheDir, if (p.full) "fa${p.url.hashCode()}_${p.q}.mp4" else "a${p.url.hashCode()}_${k.s}_${k.e}_${p.q}.mp4")
+  private fun intact(f: File, sec: Int) = runCatching {
+    val x = android.media.MediaExtractor(); x.setDataSource(f.path)
+    val ok = (0 until x.trackCount).map { x.getTrackFormat(it) }.any { it.getString("mime")!!.startsWith("video/") && it.getLong("durationUs") / 1e6 >= sec - 2 }
+    x.release(); ok }.getOrDefault(false)
+  /** Small progressive stream URL, nothing is saved. */
+  fun stream(c: Context, url: String): String { init(c)
+    return YoutubeDL.getInstance().execute(YoutubeDLRequest(url).addOption("-f", "18/b[height<=360]/b[height<=480]/b").addOption("-g")).out.trim().lines().first() }
   /** Subtitle lines of one clip from YouTube captions (json3), with word timing. */
   fun lines(c: Context, p: Project, k: Clip): List<Line> = runCatching {
     init(c)
@@ -171,7 +182,8 @@ private suspend fun speakToFile(c: Context, text: String, f: File) {
 class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWorker(c, args) {
   private fun notice(t: String): ForegroundInfo {
     c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("r", "Render", NotificationManager.IMPORTANCE_LOW))
-    val n = Notification.Builder(c, "r").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("KlipKat").setContentText(t).build()
+    val n = Notification.Builder(c, "r").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("KlipKat").setContentText(t).setOnlyAlertOnce(true).setOngoing(true)
+      .setProgress(100, percent(t), percent(t) == 0).build()
     return ForegroundInfo(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
   }
   private var shown = ""
@@ -188,7 +200,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       val p = project(File(c.filesDir, "job.json").readText())
       val list = p.clips.filter { it.on }
       val uris = list.mapIndexed { i, k -> render(p, if (p.subs && !p.local && k.lines.isEmpty()) k.copy(lines = Engine.lines(c, p, k)) else k, "${i + 1}/${list.size}") }
-      Result.success(workDataOf("m" to "Saved to Movies/KlipKat", "uris" to uris.toTypedArray()))
+      finished(c, "Render selesai"); Result.success(workDataOf("m" to "Saved to Movies/KlipKat", "uris" to uris.toTypedArray()))
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) { Result.failure(workDataOf("m" to (e.message ?: "Render failed").takeLast(400))) }
   }
@@ -200,8 +212,8 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     val color = if (p.style == 2) "&H9AFF22&" else "&H15CCFA&"
     val b = StringBuilder("[Script Info]\nPlayResX: ${x.w}\nPlayResY: ${x.h}\nWrapStyle: 0\n[V4+ Styles]\n" +
       "Format: Name,Fontname,Fontsize,PrimaryColour,OutlineColour,Bold,BorderStyle,Outline,Alignment,MarginL,MarginR,MarginV\n" +
-      "Style: C,Roboto,${x.subSize.toInt()},&H00FFFFFF,&H00000000,1,1,7,5,60,60,0\n" +
-      "Style: H,Roboto,${x.hookSize.toInt()},&H0015CCFA,&H00000000,1,1,10,5,60,60,0\n" +
+      "Style: C,${fonts[x.font].second},${x.subSize.toInt()},&H00FFFFFF,&H00000000,1,1,7,5,60,60,0\n" +
+      "Style: H,${fonts[x.font].second},${x.hookSize.toInt()},&H0015CCFA,&H00000000,1,1,10,5,60,60,0\n" +
       "Style: W,Roboto,44,&H40FFFFFF,&H80000000,1,1,3,5,20,20,0\n[Events]\nFormat: Layer,Start,End,Style,Text\n")
     fun add(a: Double, z: Double, style: String, text: String) { if (z > a) b.append("Dialogue: 0,${t(a)},${t(z)},$style,$text\n") }
     val total = hold + (k.e - k.s)
