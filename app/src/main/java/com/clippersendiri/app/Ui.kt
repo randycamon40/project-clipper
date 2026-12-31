@@ -92,6 +92,8 @@ private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B
 @Composable fun Review(p: Project, set: (Project) -> Unit, again: () -> Unit, take: () -> Unit) {
   var open by remember { mutableStateOf(-1) }
   var play by remember { mutableStateOf(-1) }
+  val context = LocalContext.current
+  LaunchedEffect(p.url) { if (!p.local) runCatching { streamUrl(context, p.url) } }
   fun put(i: Int, k: Clip) = set(p.copy(clips = p.clips.toMutableList().also { it[i] = k }))
   val n = p.clips.count { it.on }
   Row(verticalAlignment = Alignment.CenterVertically) {
@@ -106,15 +108,20 @@ private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B
   }
   p.clips.forEachIndexed { i, k ->
     Card(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, if (k.on) Mint else Edge)) { Column(Modifier.padding(12.dp)) {
+      if (play == i) Stream(p, k)
+      else if (p.thumb.isNotEmpty()) Box(Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(14.dp)).clickable { play = i }, Alignment.Center) {
+        AsyncImage(p.thumb, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        Icon(Icons.Filled.PlayCircle, "Putar", Modifier.size(56.dp), tint = Color.White)
+      }
       Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(k.on, { put(i, k.copy(on = it)) })
         Column(Modifier.weight(1f)) { Text(k.hook.ifBlank { "Moment ${i + 1}" }, fontWeight = FontWeight.Bold); Text("${hms(k.s)} – ${hms(k.e)} · ${k.e - k.s}s", color = Muted) }
         Text("${k.score}", color = Gold, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
       }
-      if (play == i) Stream(p, k)
-      else if (p.thumb.isNotEmpty()) AsyncImage(p.thumb, null, Modifier.size(160.dp, 90.dp).clip(RoundedCornerShape(14.dp)).clickable { play = i })
-      TextButton({ play = if (play == i) -1 else i }) { Text(if (play == i) "■ Stop" else "▶ Putar") }
-      TextButton({ open = if (open == i) -1 else i }) { Text(if (open == i) "Done" else "Edit") }
+      Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) {
+        OutlinedButton({ open = if (open == i) -1 else i }) { Text(if (open == i) "Selesai" else "Edit") }
+        Button({ play = if (play == i) -1 else i }) { Text(if (play == i) "Tutup" else "Putar") }
+      }
       if (open == i) {
         OutlinedTextField(k.hook, { put(i, k.copy(hook = it)) }, Modifier.fillMaxWidth(), label = { Text("Hook") })
         Row { listOf("Start −1" to k.copy(s = (k.s - 1).coerceAtLeast(0)), "Start +1" to k.copy(s = minOf(k.s + 1, k.e - 1)),

@@ -204,6 +204,7 @@ import kotlinx.coroutines.*
         list.indices.forEach { i -> FilterChip(i == sel, { sel = i }, { Text("Clip ${i + 1}") }) } }
     }
   }
+  Text("Sumber ${hms(clip.s)} – ${hms(clip.e)}", style = MaterialTheme.typography.labelMedium)
   Row(verticalAlignment = Alignment.CenterVertically) {
     FilledIconButton({ toggle() }) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play") }
     Slider(at.toFloat().coerceIn(0f, length.toFloat()), { seek(it.toInt()) }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0f..length.toFloat(), colors = sliderColors())

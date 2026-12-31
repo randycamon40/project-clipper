@@ -105,24 +105,33 @@ import java.io.File
       while (it.moveToNext()) out += it.getString(1) to ContentUris.withAppendedId(base, it.getLong(0)) }
     out
   }
+  var search by remember { mutableStateOf("") }
+  var largest by remember { mutableStateOf(false) }
+  var play by remember { mutableStateOf<Uri?>(null) }
+  val sizes = remember(version) { list.associate { it.second to runCatching { c.contentResolver.openFileDescriptor(it.second, "r")!!.use { f -> f.statSize } }.getOrDefault(0L) } }
+  Section("${list.size} klip · %.1f MB".format(sizes.values.sum() / 1e6)) {
+    OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Cari klip") })
+    Chips(listOf("Terbaru" to false, "Terbesar" to true), largest) { largest = it }
+  }
   if (note.isNotEmpty()) Text(note)
   if (list.isEmpty()) Text("No rendered clips yet")
   else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     OutlinedButton({ picked = if (picked.size == list.size) emptySet() else list.map { it.second }.toSet() }) { Text(if (picked.size == list.size) "Clear selection" else "Select all") }
     if (picked.isNotEmpty()) Button({ delete = picked }) { Text("Delete ${picked.size}") }
   }
-  list.forEach { (name, uri) -> key(uri) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+  list.filter { it.first.contains(search, true) }.sortedByDescending { if (largest) sizes[it.second] else 0L }.forEach { (name, uri) -> key(uri) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
     val thumb = remember { runCatching { c.contentResolver.loadThumbnail(uri, android.util.Size(360, 640), null).asImageBitmap() }.getOrNull() }
+    if (play == uri) Player(uri)
     Row(verticalAlignment = Alignment.CenterVertically) {
       Checkbox(uri in picked, { picked = if (it) picked + uri else picked - uri })
-      if (thumb != null) Image(thumb, null, Modifier.padding(end = 10.dp).size(54.dp, 96.dp))
-      Text(name, Modifier.weight(1f))
+      if (thumb != null) Image(thumb, null, Modifier.padding(end = 10.dp).size(54.dp, 96.dp).clickable { play = uri })
+      Column(Modifier.weight(1f)) { Text(name); Text("%.1f MB".format((sizes[uri] ?: 0L) / 1e6), style = MaterialTheme.typography.labelMedium) }
     }
-    Row {
-      TextButton({ runCatching { c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } }) { Text("Play") }
-      TextButton({ c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) }) { Text("Share") }
-      TextButton({ rename = name to uri }) { Text("Rename") }
-      TextButton({ delete = setOf(uri) }) { Text("Delete") }
+    Row(Modifier.fillMaxWidth(), Arrangement.End) {
+      IconButton({ play = if (play == uri) null else uri }) { Icon(if (play == uri) Icons.Filled.Close else Icons.Filled.PlayArrow, "Putar") }
+      IconButton({ c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) }) { Icon(Icons.Filled.Share, "Bagikan") }
+      IconButton({ rename = name to uri }) { Icon(Icons.Filled.Edit, "Ganti nama") }
+      IconButton({ delete = setOf(uri) }) { Icon(Icons.Filled.Delete, "Hapus") }
     }
   } } } }
   rename?.let { (old, uri) ->
@@ -151,7 +160,7 @@ import java.io.File
 }
 
 @Composable fun Home(p: Project, busy: Boolean, open: (String) -> Unit, search: (String, (List<Found>) -> Unit) -> Unit,
-  gallery: () -> Unit, mode: (Boolean) -> Unit, resume: () -> Unit, update: () -> Unit) {
+  gallery: () -> Unit, mode: (Boolean) -> Unit, resume: () -> Unit, update: () -> Unit, go: (Int) -> Unit) {
   val clip = LocalClipboardManager.current
   var url by remember { mutableStateOf("") }
   var q by remember { mutableStateOf("") }
@@ -178,6 +187,9 @@ import java.io.File
           border = if (name == (if (p.cam) "Full" else "Split")) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
           Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary); Text(name, fontWeight = FontWeight.Bold) } } } }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      listOf(Triple("Radar", "Cari video ramai", 4), Triple("Draft", "Lanjutkan edit", 1), Triple("Hasil", "Lihat klip jadi", 2)).forEach { (n, d, t) ->
+        Card(onClick = { go(t) }, modifier = Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text(n, fontWeight = FontWeight.Bold); Text(d, style = MaterialTheme.typography.labelSmall) } } } }
     results.forEach { v -> Card(onClick = { if (!busy) open(v.url) }, modifier = Modifier.fillMaxWidth()) {
       AsyncImage(v.thumb, null, Modifier.fillMaxWidth().height(150.dp))
       Text("${v.title}\n${v.info}", Modifier.padding(12.dp)) } }

@@ -103,7 +103,13 @@ object Engine {
         .addOption("--downloader-args", "ffmpeg_i:-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5").addOption("-o", f.absolutePath)
       if (!p.full) r.addOption("--download-sections", "*${k.s}-${k.e}").addOption("--force-keyframes-at-cuts")
       if (client != null) r.addOption("--extractor-args", "youtube:player_client=$client")
-      YoutubeDL.getInstance().execute(r, "dl") { pc, _, line -> say("Downloading ${pc.toInt().coerceAtLeast(0)}%\n${line.takeLast(90)}") }
+      if (!p.full) r.addOption("--downloader-args", "ffmpeg_o:-progress pipe:1")
+      var done2 = 0
+      YoutubeDL.getInstance().execute(r, "dl") { pc, _, line ->
+        val t = Regex("out_time=(\\d+):(\\d+):(\\d+)").find(line)?.destructured
+        if (p.full) done2 = pc.toInt().coerceIn(0, 99)
+        else if (t != null) { val (h, m, s) = t; done2 = maxOf(done2, ((h.toInt() * 3600 + m.toInt() * 60 + s.toInt()) * 100 / maxOf(1, k.e - k.s)).coerceAtMost(99)) }
+        say("Downloading $done2%") }
       check(intact(f, if (p.full) p.dur else k.e - k.s)) { "Download incomplete." }
     }
     var error: Exception? = null
@@ -183,7 +189,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
   private fun notice(t: String): ForegroundInfo {
     c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("r", "Render", NotificationManager.IMPORTANCE_LOW))
     val n = Notification.Builder(c, "r").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("KlipKat").setContentText(t).setOnlyAlertOnce(true).setOngoing(true)
-      .setProgress(100, percent(t), percent(t) == 0).build()
+      .setProgress(100, percent(t), false).setSubText("${percent(t)}%").build()
     return ForegroundInfo(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
   }
   private var shown = ""

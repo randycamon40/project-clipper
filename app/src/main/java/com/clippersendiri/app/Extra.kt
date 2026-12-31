@@ -3,6 +3,10 @@ import android.app.*
 import android.content.*
 import android.content.pm.ServiceInfo
 import android.widget.VideoView
+import android.media.MediaPlayer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -42,7 +46,7 @@ class DownloadWorker(private val c: Context, args: WorkerParameters) : Coroutine
   private fun notice(t: String): ForegroundInfo {
     c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("r", "Render", NotificationManager.IMPORTANCE_LOW))
     val n = Notification.Builder(c, "r").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Mengunduh klip").setContentText(t.substringBefore('\n'))
-      .setOnlyAlertOnce(true).setOngoing(true).setProgress(100, percent(t), percent(t) == 0).build()
+      .setOnlyAlertOnce(true).setOngoing(true).setProgress(100, percent(t), false).setSubText("${percent(t)}%").build()
     return ForegroundInfo(3, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
   }
   override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -58,20 +62,54 @@ class DownloadWorker(private val c: Context, args: WorkerParameters) : Coroutine
   }
 }
 
-/** Plays one moment straight from the network, without downloading it. */
+private val urls = mutableMapOf<String, Pair<Long, String>>()
+private val lock = kotlinx.coroutines.sync.Mutex()
+suspend fun streamUrl(c: Context, page: String): String {
+  lock.lock()
+  try {
+    urls[page]?.let { if (System.currentTimeMillis() - it.first < 3_600_000) return it.second }
+    return withContext(Dispatchers.IO) { Engine.stream(c, page) }.also { urls[page] = System.currentTimeMillis() to it }
+  } finally { lock.unlock() }
+}
+
 @Composable fun Stream(p: Project, k: Clip) {
   val c = LocalContext.current
   var url by remember { mutableStateOf("") }
   var error by remember { mutableStateOf("") }
-  var view by remember { mutableStateOf<VideoView?>(null) }
-  LaunchedEffect(p.url) { try { url = if (p.local) p.url else withContext(Dispatchers.IO) { Engine.stream(c, p.url) } }
-    catch (e: Exception) { error = friendly(e.message ?: "Gagal memutar") } }
+  LaunchedEffect(p.url) { try { url = if (p.local) p.url else streamUrl(c, p.url) }
+    catch (e: CancellationException) { throw e } catch (e: Exception) { error = friendly(e.message ?: "Gagal memutar") } }
   if (error.isNotEmpty()) Text(error)
-  else if (url.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-  else AndroidView({ ctx -> VideoView(ctx).apply {
-    setOnPreparedListener { it.seekTo(k.s * 1000L, android.media.MediaPlayer.SEEK_CLOSEST); it.start() }
-    setOnErrorListener { _, _, _ -> error = "Gagal memutar streaming"; true }
-    setVideoPath(url); view = this } }, Modifier.fillMaxWidth().height(200.dp), onRelease = { it.stopPlayback() })
-  LaunchedEffect(view, k.s, k.e) { view?.seekTo(k.s * 1000)
-    while (true) { view?.let { if (it.currentPosition >= k.e * 1000) it.seekTo(k.s * 1000) }; delay(250) } }
+  else if (url.isEmpty()) Box(Modifier.fillMaxWidth().height(200.dp), Alignment.Center) { CircularProgressIndicator() }
+  else Player(android.net.Uri.parse(url), k.s * 1000, k.e * 1000)
+}
+
+/** Video with pause, buffering spinner and a seek bar limited to from..to (ms); to = 0 means the whole video. */
+@Composable fun Player(uri: android.net.Uri, from: Int = 0, to: Int = 0) {
+  var mp by remember(uri) { mutableStateOf<MediaPlayer?>(null) }
+  var playing by remember { mutableStateOf(true) }
+  var wait by remember { mutableStateOf(true) }
+  var at by remember { mutableStateOf(0) }
+  var len by remember { mutableStateOf(1) }
+  fun seek(ms: Int) { at = ms; mp?.seekTo((from + ms).toLong(), MediaPlayer.SEEK_CLOSEST) }
+  Column {
+    Box(Modifier.fillMaxWidth().height(220.dp), Alignment.Center) {
+      AndroidView({ ctx -> VideoView(ctx).apply {
+        setOnPreparedListener { len = maxOf(1, (if (to > 0) to else it.duration) - from); mp = it; it.seekTo(from.toLong(), MediaPlayer.SEEK_CLOSEST); it.start() }
+        setOnInfoListener { _, what, _ -> if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) wait = true
+          if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END || what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) wait = false; true }
+        setOnCompletionListener { it.seekTo(from.toLong(), MediaPlayer.SEEK_CLOSEST); it.start() }
+        setVideoURI(uri) } }, Modifier.fillMaxSize(), onRelease = { mp = null; it.stopPlayback() })
+      if (wait) CircularProgressIndicator()
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      IconButton({ mp?.let { if (playing) it.pause() else it.start(); playing = !playing } }) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play") }
+      Slider(at.toFloat(), { seek(it.toInt()) }, Modifier.weight(1f), valueRange = 0f..len.toFloat())
+      Text(" %d:%02d / %d:%02d".format(at / 60000, at / 1000 % 60, len / 60000, len / 1000 % 60), style = MaterialTheme.typography.labelSmall)
+    }
+  }
+  LaunchedEffect(mp) { while (mp != null) { runCatching { val m = mp!!; at = (m.currentPosition - from).coerceIn(0, len); if (at >= len) seek(0) }; delay(200) } }
+}
+
+@Composable fun Section(title: String, body: @Composable ColumnScope.() -> Unit) = Card(Modifier.fillMaxWidth()) {
+  Column(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp)) { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold); body() }
 }

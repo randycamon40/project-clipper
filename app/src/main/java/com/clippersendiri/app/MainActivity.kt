@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
   fun work(f: suspend () -> Unit) { scope.launch { busy = true; msg = "Please wait…"
     try { f(); msg = "" } catch (e: Exception) { msg = friendly(e.message ?: "Failed") }; busy = false } }
   fun open(link: String) = work { val n = withContext(Dispatchers.IO) { Engine.info(c, link.trim()) }
-    fresh(); p = n.copy(ratio = p.ratio, top = p.top, bot = p.bot, style = p.style, cam = p.cam, fx = p.fx); screen = 1 }
+    fresh(); p = n.copy(ratio = p.ratio, top = p.top, bot = p.bot, style = p.style, cam = p.cam, fx = p.fx, q = store.getInt("q", 1080)); screen = 1 }
   val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> if (u != null) work {
     p = withContext(Dispatchers.IO) {
       val f = File(c.filesDir, "gallery_${System.currentTimeMillis()}.mp4"); c.contentResolver.openInputStream(u)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
   Scaffold(floatingActionButton = { if ((active != null || ready) && !(screen == 3 && tab == 0))
       FloatingActionButton({ tab = 0; screen = 3 }, shape = androidx.compose.foundation.shape.CircleShape) {
         if (ready) Text("✓ 100%") else { val n = percent(active?.progress?.getString("m") ?: "")
-          if (n > 0) CircularProgressIndicator({ n / 100f }) else CircularProgressIndicator()
+          CircularProgressIndicator({ n / 100f }, trackColor = Color(0x33888888))
           Text("$n%", style = MaterialTheme.typography.labelSmall) } } }, bottomBar = { if (screen == 0) BottomBar(tab) { tab = it; msg = "" } }) { pad ->
   Column(Modifier.fillMaxSize().padding(pad).padding(16.dp).then(if (tab == 0 && screen == 3) Modifier else Modifier.verticalScroll(key(screen, tab) { rememberScrollState() })), Arrangement.spacedBy(12.dp)) {
     if (tab > 0 || screen != 3) Header(if (tab == 4) "Viral Radar" else if (tab == 1) "Drafts" else if (tab == 2) "History" else if (tab == 3) "Settings" else listOf("KlipKat", "Choose Video Section", "Review moments", "Editor")[screen],
@@ -102,7 +102,8 @@ class MainActivity : ComponentActivity() {
         { pick.launch("video/*") },
         { p = p.copy(cam = it) },
         { screen = if (p.clips.isEmpty()) 1 else 2 },
-        { work { val v = withContext(Dispatchers.IO) { Engine.update(c) }; android.widget.Toast.makeText(c, "yt-dlp $v", android.widget.Toast.LENGTH_LONG).show() } })
+        { work { val v = withContext(Dispatchers.IO) { Engine.update(c) }; android.widget.Toast.makeText(c, "yt-dlp $v", android.widget.Toast.LENGTH_LONG).show() } },
+        { tab = it })
       1 -> Choose(p, busy, { ask -> work {
         val got = withContext(Dispatchers.IO) { findMoments(c, p, ask) }
         check(got.isNotEmpty()) { "No moments found. Try another model." }

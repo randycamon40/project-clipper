@@ -59,6 +59,21 @@ fun findMoments(c: Context, p: Project, ask: String): List<Clip> {
   var models by remember(name) { mutableStateOf(listOf<String>()) }
   var filter by remember { mutableStateOf("") }
   var status by remember(name) { mutableStateOf(if (key.isEmpty()) "Not filled" else "Saved") }
+  val prefs = remember { c.getSharedPreferences("draft", 0) }
+  var q by remember { mutableStateOf(prefs.getInt("q", 1080)) }
+  var cache by remember { mutableStateOf(c.cacheDir.walk().filter { it.isFile }.sumOf { it.length() }) }
+  var info by remember { mutableStateOf("") }
+  Section("Tampilan") { Toggle("Tema terang", Look.light) { Look.light = it; prefs.edit().putBoolean("light", it).apply() } }
+  Section("Kualitas default") { Chips(listOf("1080p" to 1080, "720p" to 720, "480p" to 480, "360p" to 360), q) { q = it; prefs.edit().putInt("q", it).apply() } }
+  Section("Penyimpanan") {
+    Text("Cache video: %.1f MB".format(cache / 1e6))
+    OutlinedButton({
+      val busy = androidx.work.WorkManager.getInstance(c)
+      busy.cancelAllWorkByTag("job"); busy.cancelUniqueWork("render")
+      c.cacheDir.listFiles()?.forEach { it.deleteRecursively() }; cache = 0; info = "Cache dibersihkan" }) { Text("Bersihkan cache (hentikan proses)") }
+    OutlinedButton({ info = "Memperbarui…"; scope.launch { info = try { "yt-dlp " + withContext(Dispatchers.IO) { Engine.update(c) } } catch (e: Exception) { friendly(e.message ?: "Gagal") } } }) { Text("Update yt-dlp") }
+    if (info.isNotEmpty()) Text(info)
+  }
   Text("AI providers", style = MaterialTheme.typography.titleLarge)
   Chips(providers.map { it.first to it.first }, name) { name = it; s.edit().putString("provider", it).apply() }
   if (name == "Custom") OutlinedTextField(base, { base = it }, Modifier.fillMaxWidth(), label = { Text("Base URL (https)") }, singleLine = true)

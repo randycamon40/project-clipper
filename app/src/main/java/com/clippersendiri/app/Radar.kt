@@ -93,6 +93,9 @@ fun Modifier.grid() = drawBehind {
   var compare by remember { mutableStateOf(false) }
   var picked by remember { mutableStateOf(listOf<String>()) }
   var delete by remember { mutableStateOf<String?>(null) }
+  var find by remember { mutableStateOf("") }
+  var order by remember { mutableStateOf(0) }
+  val board = androidx.compose.ui.platform.LocalClipboardManager.current
   fun run(label: String, f: () -> Unit) { scope.launch { busy = true; note = label
     try { withContext(Dispatchers.IO) { f() }; note = "" } catch (e: Exception) { note = friendly(e.message ?: "Failed") }
     version++; busy = false } }
@@ -103,6 +106,7 @@ fun Modifier.grid() = drawBehind {
   Column(Modifier.fillMaxWidth().grid(), Arrangement.spacedBy(12.dp)) {
     OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("@handle, channel link, or ID") },
       trailingIcon = { TextButton({ val typed = input; input = ""; run("Finding channel…") { addChannel(c, typed) } }, enabled = input.isNotBlank() && !busy) { Text("Add") } })
+    if (channels.size > 1) OutlinedButton({ run("Memperbarui semua channel…") { channels.forEach { scan(c, it.first) } } }, enabled = !busy) { Text("Refresh semua channel") }
     channels.forEach { (id, j) ->
       Card(onClick = { if (!busy) { channel = id; picked = emptyList(); if (!radar(c).contains("list_$id")) run("Reading uploads, this can take a minute…") { scan(c, id) } } },
         modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, if (id == channel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)) {
@@ -141,7 +145,9 @@ fun Modifier.grid() = drawBehind {
           }
         } }
       }
-      list.sortedByDescending { perHour(it, now) }.forEach { v ->
+      OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Cari judul") })
+      Chips(listOf("Trending" to 0, "Terbaru" to 1, "Terbanyak ditonton" to 2), order) { order = it }
+      list.filter { it.title.contains(find, true) }.sortedByDescending { when (order) { 1 -> it.time.toDouble(); 2 -> it.views.toDouble(); else -> perHour(it, now) } }.forEach { v ->
         Card(onClick = {
           if (compare) picked = if (v.id in picked) picked - v.id else (picked + v.id).takeLast(2)
           else if (!busy) open("https://youtu.be/${v.id}")
@@ -153,6 +159,7 @@ fun Modifier.grid() = drawBehind {
             if (mid > 0) Text("%.1fx median".format(perHour(v, now) / mid), color = Color(0xFFFACC15), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text("Estimate - %,.0f views/hour".format(perHour(v, now)))
             if (v.measured >= 0) Text("Measured - %,.0f views/hour".format(v.measured), color = MaterialTheme.colorScheme.primary)
+            TextButton({ board.setText(androidx.compose.ui.text.AnnotatedString("https://youtu.be/${v.id}")) }, Modifier.align(Alignment.End)) { Text("Salin link") }
             if (v.id in clipped) Text("Already clipped", color = MaterialTheme.colorScheme.primary)
           }
         }
