@@ -103,7 +103,7 @@ private val Edge = Color(0xFF14532D); private val Gold = Color(0xFFFACC15); priv
         OutlinedTextField(k.hook, { put(i, k.copy(hook = it)) }, Modifier.fillMaxWidth(), label = { Text("Hook") })
         Row { listOf("Start −1" to k.copy(s = (k.s - 1).coerceAtLeast(0)), "Start +1" to k.copy(s = minOf(k.s + 1, k.e - 1)),
           "End −1" to k.copy(e = maxOf(k.e - 1, k.s + 1)), "End +1" to k.copy(e = if (p.dur > 0) minOf(k.e + 1, p.dur) else k.e + 1))
-          .forEach { (t, v) -> TextButton({ put(i, v) }, contentPadding = PaddingValues(6.dp)) { Text(t) } } }
+          .forEach { (t, v) -> TextButton({ put(i, v.copy(lines = emptyList())) }, contentPadding = PaddingValues(6.dp)) { Text(t) } } }
       }
     } }
   }
@@ -127,7 +127,7 @@ private val Edge = Color(0xFF14532D); private val Gold = Color(0xFFFACC15); priv
 }
 @Composable fun Knob(name: String, v: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
   Text(name, Modifier.width(96.dp), style = MaterialTheme.typography.labelLarge)
-  Slider(v, set, Modifier.weight(1f), valueRange = range)
+  Slider(v, set, Modifier.weight(1f), valueRange = range, colors = sliderColors())
 }
 @Composable fun Guides(grid: Boolean, safe: Boolean) = Canvas(Modifier.fillMaxSize()) {
   if (safe) drawRect(Mint, Offset(size.width * .06f, size.height * .04f), Size(size.width * .88f, size.height * .92f),

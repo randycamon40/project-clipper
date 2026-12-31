@@ -10,25 +10,37 @@ import com.yausername.youtubedl_android.*
 import kotlinx.coroutines.*
 import org.json.*
 import java.io.File
+import java.util.Locale
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 
 data class Panel(val z: Float = 1f, val x: Float = .5f, val y: Float = .5f, val flip: Boolean = false)
-data class Clip(val s: Int, val e: Int, val hook: String, val score: Int, val on: Boolean = true)
+data class Clip(val s: Int, val e: Int, val hook: String, val score: Int, val on: Boolean = true, val lines: List<Line> = emptyList())
+/** One subtitle line; times are seconds in the source video, at = start of every word. */
+data class Line(val s: Double, val e: Double, val text: String, val at: List<Double>)
+data class Fx(val hookOn: Boolean = true, val freeze: Boolean = false, val tts: Boolean = false, val hookY: Float = .45f, val hookSize: Float = 100f,
+  val subY: Float = .8f, val subSize: Float = 84f, val kar: Boolean = true, val off: Float = 0f, val wmImg: String = "", val wmText: String = "",
+  val wmX: Float = .78f, val wmY: Float = .07f, val wmSize: Float = .2f)
+fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize))
+fun fx(a: JSONArray?) = if (a == null) Fx() else a.run { fun f(i: Int) = getDouble(i).toFloat()
+  Fx(getBoolean(0), getBoolean(1), getBoolean(2), f(3), f(4), f(5), f(6), getBoolean(7), f(8), getString(9), getString(10), f(11), f(12), f(13)) }
 data class Project(val url: String = "", val title: String = "", val thumb: String = "", val dur: Int = 0, val local: Boolean = false,
   val clips: List<Clip> = emptyList(), val ratio: Float = .45f, val top: Panel = Panel(3f, 1f, 1f), val bot: Panel = Panel(),
-  val cam: Boolean = false, val q: Int = 1080, val subs: Boolean = true, val style: Int = 0, val full: Boolean = false) { val whole get() = local || full }
+  val cam: Boolean = false, val q: Int = 1080, val subs: Boolean = true, val style: Int = 0, val full: Boolean = false, val fx: Fx = Fx()) { val whole get() = local || full }
 
 data class Found(val url: String, val title: String, val info: String, val thumb: String)
 
 fun Panel.json() = JSONArray(listOf(z, x, y, flip))
 fun panel(a: JSONArray) = Panel(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat(), a.getBoolean(3))
 fun Project.json() = JSONObject().put("url", url).put("title", title).put("thumb", thumb).put("dur", dur).put("local", local)
-  .put("ratio", ratio).put("top", top.json()).put("bot", bot.json()).put("cam", cam).put("q", q).put("subs", subs).put("style", style).put("full", full)
-  .put("clips", JSONArray(clips.map { JSONArray(listOf(it.s, it.e, it.hook, it.score, it.on)) })).toString()
+  .put("ratio", ratio).put("top", top.json()).put("bot", bot.json()).put("cam", cam).put("q", q).put("subs", subs).put("style", style).put("full", full).put("fx", fx.json())
+  .put("clips", JSONArray(clips.map { JSONArray(listOf(it.s, it.e, it.hook, it.score, it.on, JSONArray(it.lines.map { l -> JSONArray(listOf(l.s, l.e, l.text, JSONArray(l.at))) }))) })).toString()
 fun project(t: String): Project = JSONObject(t).run {
   val c = getJSONArray("clips")
   Project(getString("url"), getString("title"), getString("thumb"), getInt("dur"), getBoolean("local"),
-    List(c.length()) { c.getJSONArray(it).run { Clip(getInt(0), getInt(1), getString(2), getInt(3), getBoolean(4)) } },
-    getDouble("ratio").toFloat(), panel(getJSONArray("top")), panel(getJSONArray("bot")), getBoolean("cam"), getInt("q"), getBoolean("subs"), optInt("style", 0), optBoolean("full"))
+    List(c.length()) { c.getJSONArray(it).run { val ls = optJSONArray(5) ?: JSONArray()
+      Clip(getInt(0), getInt(1), getString(2), getInt(3), getBoolean(4), List(ls.length()) { n -> ls.getJSONArray(n).run { val at = getJSONArray(3); Line(getDouble(0), getDouble(1), getString(2), List(at.length()) { at.getDouble(it) }) } }) } },
+    getDouble("ratio").toFloat(), panel(getJSONArray("top")), panel(getJSONArray("bot")), getBoolean("cam"), getInt("q"), getBoolean("subs"), optInt("style", 0), optBoolean("full"), fx(optJSONArray("fx")))
 }
 
 fun secs(t: String) = t.replace(" ", "").trim(':').split(":").fold(0) { a, b -> a * 60 + (b.toIntOrNull() ?: 0) }
@@ -76,7 +88,7 @@ object Engine {
     return out.lines().filter { it.startsWith("{") }.map { val j = JSONObject(it); val id = j.getString("id")
       Found("https://youtu.be/$id", j.optString("title"), "${j.optString("channel")} · ${hms(j.optDouble("duration", 0.0).toInt())} · ${j.optLong("view_count")} views", "https://i.ytimg.com/vi/$id/mqdefault.jpg") }
   }
-  fun section(c: Context, p: Project, k: Clip, say: (String) -> Unit): File {
+  @Synchronized fun section(c: Context, p: Project, k: Clip, say: (String) -> Unit): File {
     if (p.local) return File(p.url)
     init(c)
     val f = File(c.cacheDir, if (p.full) "full${p.url.hashCode()}_${p.q}.mp4" else "v${p.url.hashCode()}_${k.s}_${k.e}_${p.q}.mp4")
@@ -106,22 +118,52 @@ object Engine {
     }
     throw Exception(friendly(error?.message ?: "Download failed") + " (yt-dlp ${YoutubeDL.getInstance().version(c)})" + stale)
   }
-  /** YouTube captions (json3) as triples of start, end, text in seconds */
-  fun captions(c: Context, p: Project): List<Triple<Double, Double, String>> = runCatching {
+  /** Subtitle lines of one clip from YouTube captions (json3), with word timing. */
+  fun lines(c: Context, p: Project, k: Clip): List<Line> = runCatching {
+    init(c)
     val d = File(c.cacheDir, "s${p.url.hashCode()}").apply { mkdirs() }
     if (d.listFiles().isNullOrEmpty()) YoutubeDL.getInstance().execute(YoutubeDLRequest(p.url).addOption("--skip-download")
       .addOption("--write-subs").addOption("--write-auto-subs").addOption("--sub-langs", "id-orig,id,en-orig")
       .addOption("--sub-format", "json3").addOption("-o", "${d.absolutePath}/s"))
     val f = d.listFiles()!!.minByOrNull { if (".id" in it.name) 0 else 1 }!!
     val ev = JSONObject(f.readText()).getJSONArray("events")
-    (0 until ev.length()).flatMap { i ->
-      val e = ev.getJSONObject(i); val sg = e.optJSONArray("segs") ?: return@flatMap emptyList()
-      val words = (0 until sg.length()).joinToString("") { sg.getJSONObject(it).optString("utf8") }.split(Regex("\\s+")).filter { it.isNotBlank() }
+    val words = mutableListOf<Pair<Double, String>>()
+    for (i in 0 until ev.length()) {
+      val e = ev.getJSONObject(i); val sg = e.optJSONArray("segs") ?: continue
       val start = e.getLong("tStartMs") / 1000.0; val len = e.optLong("dDurationMs", 2000) / 1000.0
-      val parts = words.chunked(4)
-      parts.mapIndexed { n, w -> Triple(start + len * n / parts.size, start + len * (n + 1) / parts.size, w.joinToString(" ")) }
-    }.sortedBy { it.first }
+      for (n in 0 until sg.length()) {
+        val g = sg.getJSONObject(n)
+        val parts = g.optString("utf8").split(Regex("\\s+")).filter { it.isNotBlank() }
+        parts.forEachIndexed { m, w -> words += (start + g.optLong("tOffsetMs") / 1000.0 + if (parts.size > 1) len * m / parts.size else 0.0) to w }
+      }
+    }
+    val w = words.sortedBy { it.first }.filter { it.first >= k.s && it.first < k.e }
+    val out = mutableListOf<MutableList<Pair<Double, String>>>()
+    w.forEach { x -> val last = out.lastOrNull()
+      if (last == null || last.size >= 3 || x.first - last.last().first > 1.0 || last.last().second.last() in ".?!") out += mutableListOf(x) else last += x }
+    out.mapIndexed { i, l -> val end = minOf(l.last().first + 1.2, out.getOrNull(i + 1)?.first()?.first ?: k.e.toDouble())
+      Line(l.first().first, end, l.joinToString(" ") { it.second }, l.map { it.first }) }
   }.getOrDefault(emptyList())
+}
+
+suspend fun voice(c: Context): TextToSpeech {
+  val ready = CompletableDeferred<Int>()
+  val tts = TextToSpeech(c) { ready.complete(it) }
+  if (withTimeout(10_000) { ready.await() } != TextToSpeech.SUCCESS || tts.setLanguage(Locale("id", "ID")) < TextToSpeech.LANG_AVAILABLE) {
+    tts.shutdown(); throw Exception("Install an Indonesian voice in Android Text-to-speech settings.") }
+  return tts
+}
+private suspend fun speakToFile(c: Context, text: String, f: File) {
+  val tts = voice(c); val done = CompletableDeferred<Boolean>()
+  try {
+    tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+      override fun onStart(id: String?) {}
+      override fun onDone(id: String?) { done.complete(true) }
+      @Deprecated("Deprecated in Java") override fun onError(id: String?) { done.complete(false) }
+    })
+    f.delete(); tts.synthesizeToFile(text, null, f, "hook")
+    check(withTimeout(30_000) { done.await() } && f.length() > 0) { "Text-to-speech failed." }
+  } finally { tts.shutdown() }
 }
 
 class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWorker(c, args) {
@@ -130,49 +172,93 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     val n = Notification.Builder(c, "r").setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Clipper Sendiri").setContentText(t).build()
     return ForegroundInfo(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
   }
-  private fun say(t: String) { setProgressAsync(workDataOf("m" to t)) }
+  private var shown = ""
+  private fun say(t: String) {
+    if (t == shown) return
+    shown = t
+    setProgressAsync(workDataOf("m" to t))
+    c.getSystemService(NotificationManager::class.java).notify(1, notice(t).notification)
+  }
   override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
     try {
       setForeground(notice("Rendering clips"))
       Engine.init(c)
       val p = project(File(c.filesDir, "job.json").readText())
-      val subs = if (p.subs && !p.local) Engine.captions(c, p) else emptyList()
       val list = p.clips.filter { it.on }
-      val uris = list.mapIndexed { i, k -> render(p, k, subs, "${i + 1}/${list.size}") }
-      val note = if (p.subs && subs.isEmpty()) " (no captions available)" else ""
-      Result.success(workDataOf("m" to "Saved to Movies/ClipperSendiri$note", "uris" to uris.toTypedArray()))
+      val uris = list.mapIndexed { i, k -> render(p, if (p.subs && !p.local && k.lines.isEmpty()) k.copy(lines = Engine.lines(c, p, k)) else k, "${i + 1}/${list.size}") }
+      Result.success(workDataOf("m" to "Saved to Movies/ClipperSendiri", "uris" to uris.toTypedArray()))
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) { Result.failure(workDataOf("m" to (e.message ?: "Render failed").takeLast(400))) }
   }
-  private fun ass(k: Clip, subs: List<Triple<Double, Double, String>>, style: Int): File {
-    val look = listOf("72,&H00FFFFFF,&H00000000,1,1,6", "92,&H0015CCFA,&H00000000,1,1,9", "78,&H009AFF22,&H001D1204,1,1,7")[style.coerceIn(0, 2)]
-    fun t(s: Double) = "%d:%02d:%05.2f".format(java.util.Locale.US, (s / 3600).toInt(), (s / 60).toInt() % 60, s % 60)
-    fun clean(s: String) = s.replace("{", "(").replace("}", ")").replace("\n", " ")
+  private fun ass(p: Project, k: Clip, hold: Double, show: Double): File {
+    val x = p.fx
+    fun t(s: Double) = "%d:%02d:%05.2f".format(Locale.US, (s / 3600).toInt(), (s / 60).toInt() % 60, s % 60)
+    fun clean(s: String) = s.replace("{", "(").replace("}", ")").replace("\\", "/").replace("\n", " ")
+    fun pos(px: Float, py: Float) = "{\\pos(${(px * 1080).toInt()},${(py * 1920).toInt()})}"
+    val color = if (p.style == 2) "&H9AFF22&" else "&H15CCFA&"
     val b = StringBuilder("[Script Info]\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n[V4+ Styles]\n" +
       "Format: Name,Fontname,Fontsize,PrimaryColour,OutlineColour,Bold,BorderStyle,Outline,Alignment,MarginL,MarginR,MarginV\n" +
-      "Style: C,Roboto,$look,2,60,60,300\nStyle: H,Roboto,64,&H0015CCFA,&H00000000,1,1,6,8,60,60,140\n" +
-      "[Events]\nFormat: Layer,Start,End,Style,Text\n")
-    if (k.hook.isNotBlank()) b.append("Dialogue: 0,${t(0.0)},${t(3.0)},H,${clean(k.hook)}\n")
-    subs.forEachIndexed { i, (s, e, x) ->
-      val end = minOf(e, subs.getOrNull(i + 1)?.first ?: e)
-      if (end > k.s && s < k.e) b.append("Dialogue: 0,${t(maxOf(0.0, s - k.s))},${t(minOf(end, k.e.toDouble()) - k.s)},C,${clean(if (style == 1) x.uppercase() else x)}\n")
+      "Style: C,Roboto,${x.subSize.toInt()},&H00FFFFFF,&H00000000,1,1,7,5,60,60,0\n" +
+      "Style: H,Roboto,${x.hookSize.toInt()},&H0015CCFA,&H00000000,1,1,10,5,60,60,0\n" +
+      "Style: W,Roboto,44,&H40FFFFFF,&H80000000,1,1,3,5,20,20,0\n[Events]\nFormat: Layer,Start,End,Style,Text\n")
+    fun add(a: Double, z: Double, style: String, text: String) { if (z > a) b.append("Dialogue: 0,${t(a)},${t(z)},$style,$text\n") }
+    val total = hold + (k.e - k.s)
+    if (x.hookOn && k.hook.isNotBlank()) add(0.0, show, "H", pos(.5f, x.hookY) + clean(k.hook))
+    if (x.wmText.isNotBlank()) add(0.0, total, "W", pos(x.wmX, x.wmY + if (x.wmImg.isEmpty()) 0f else x.wmSize * .36f) + clean(x.wmText))
+    if (p.subs) k.lines.forEach { l ->
+      fun time(v: Double) = (v - k.s + x.off).coerceIn(0.0, (k.e - k.s).toDouble()) + hold
+      val words = clean(if (p.style == 1) l.text.uppercase() else l.text).split(" ").filter { it.isNotBlank() }
+      if (!x.kar) add(time(l.s), time(l.e), "C", pos(.5f, x.subY) + words.joinToString(" "))
+      else words.indices.forEach { i ->
+        fun at(n: Int) = if (words.size == l.at.size) l.at[n] else l.s + (l.e - l.s) * n / words.size
+        add(time(at(i)), time(if (i == words.lastIndex) l.e else at(i + 1)), "C", pos(.5f, x.subY) +
+          words.mapIndexed { n, w -> if (n == i) "{\\c$color\\fscx120\\fscy120}$w{\\c&HFFFFFF&\\fscx100\\fscy100}" else w }.joinToString(" "))
+      }
     }
     return File(c.cacheDir, "c.ass").apply { writeText(b.toString()) }
   }
-  private fun render(p: Project, k: Clip, subs: List<Triple<Double, Double, String>>, n: String): String {
+  private suspend fun render(p: Project, k: Clip, n: String): String {
     val src = Engine.section(c, p, k) { say("Clip $n: $it") }
     val m = MediaMetadataRetriever().apply { setDataSource(src.path) }
-    val f = m.getFrameAtTime(0)!!; m.release()
+    val f = m.getFrameAtTime(0)!!
+    val sound = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"; m.release()
     fun part(pn: Panel, h: Int): String { val r = crop(f.width, f.height, 1080f / h, pn)
       return "crop=${r[2]}:${r[3]}:${r[0]}:${r[1]},scale=1080:$h,setsar=1" + if (pn.flip) ",hflip" else "" }
+    val x = p.fx; val len = k.e - k.s
+    val hooked = x.hookOn && k.hook.isNotBlank()
+    var spoken = 0.0
+    val talk = if (hooked && x.tts) File(c.cacheDir, "tts.wav").also { w ->
+      say("Clip $n: creating hook voice"); speakToFile(c, k.hook, w)
+      val r = MediaMetadataRetriever().apply { setDataSource(w.path) }
+      spoken = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() / 1000.0; r.release() } else null
+    val hold = if (hooked && x.freeze) (if (talk != null) spoken + .3 else 3.0) else 0.0
+    val image = x.wmImg.takeIf { it.isNotEmpty() && File(it).exists() }
     val th = (1920 * p.ratio / 2).toInt() * 2
-    val burn = "subtitles=${ass(k, subs, p.style).path}:fontsdir=/system/fonts"
-    val graph = if (p.cam) "[0:v]${part(p.top, 1920)},$burn[v]"
-      else "[0:v]split[a][b];[a]${part(p.top, th)}[t];[b]${part(p.bot, 1920 - th)}[u];[t][u]vstack,$burn[v]"
+    var graph = if (p.cam) "[0:v]${part(p.top, 1920)}[m]"
+      else "[0:v]split[a][b];[a]${part(p.top, th)}[t];[b]${part(p.bot, 1920 - th)}[u];[t][u]vstack[m]"
+    var last0 = "[m]"
+    if (image != null) {
+      val w = (1080 * x.wmSize).toInt() / 2 * 2
+      graph += ";[${if (talk != null) 2 else 1}:v]scale=$w:-2[i];[m][i]overlay=${(x.wmX * 1080).toInt()}-w/2:${(x.wmY * 1920).toInt()}-h/2[w]"
+      last0 = "[w]"
+    }
+    val wait = if (hold > 0) "tpad=start_mode=clone:start_duration=$hold," else ""
+    graph += ";$last0${wait}subtitles=${ass(p, k, hold, if (hold > 0) hold else maxOf(3.0, spoken)).path}:fontsdir=/system/fonts[v]"
+    val same = "aresample=48000,aformat=channel_layouts=stereo"
+    graph += if (sound) ";[0:a]loudnorm=I=-14:TP=-1.5,$same[ca]" else ";anullsrc=r=48000:cl=stereo,atrim=0:$len[ca]"
+    graph += when {
+      talk != null && hold > 0 -> ";[1:a]$same,apad,atrim=0:$hold[h];[h][ca]concat=n=2:v=0:a=1[a]"
+      talk != null -> ";[1:a]$same[h];[ca][h]amix=inputs=2:duration=first:normalize=0[a]"
+      hold > 0 -> ";[ca]adelay=${(hold * 1000).toInt()}:all=1[a]"
+      else -> ";[ca]anull[a]"
+    }
     val out = File(c.cacheDir, "out.mp4")
     val cmd = mutableListOf(c.applicationInfo.nativeLibraryDir + "/libffmpeg.so", "-y", "-nostdin")
-    if (p.whole) cmd += listOf("-ss", "${k.s}", "-t", "${k.e - k.s}")
-    cmd += listOf("-i", src.path, "-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-af", "loudnorm=I=-14:TP=-1.5",
+    if (p.whole) cmd += listOf("-ss", "${k.s}", "-t", "$len")
+    cmd += listOf("-i", src.path)
+    if (talk != null) cmd += listOf("-i", talk.path)
+    if (image != null) cmd += listOf("-i", image)
+    cmd += listOf("-filter_complex", graph, "-map", "[v]", "-map", "[a]",
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-fpsmax", "60",
       "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", out.path)
     val base = File(c.noBackupFilesDir, "youtubedl-android/packages")
@@ -182,7 +268,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     try {
       proc.inputStream.bufferedReader().forEachLine { line -> last = line
         if (isStopped) proc.destroy()
-        Regex("time=([\\d:]+)").find(line)?.let { say("Clip $n: rendering ${secs(it.groupValues[1]) * 100 / (k.e - k.s)}%") } }
+        Regex("time=([\\d:]+)").find(line)?.let { say("Clip $n: rendering ${(secs(it.groupValues[1]) * 100 / (len + hold)).toInt().coerceAtMost(100)}%") } }
       check(proc.waitFor() == 0) { "FFmpeg: $last" }
     } finally { proc.destroy() }
     val v = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, "clip_${System.currentTimeMillis()}.mp4")

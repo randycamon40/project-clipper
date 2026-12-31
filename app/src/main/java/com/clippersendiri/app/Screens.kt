@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalClipboardManager
 import android.provider.MediaStore
@@ -91,21 +92,52 @@ import java.io.File
 
 @Composable fun History() {
   val c = LocalContext.current
-  val list = remember {
+  var version by remember { mutableStateOf(0) }
+  var picked by remember { mutableStateOf(setOf<Uri>()) }
+  var rename by remember { mutableStateOf<Pair<String, Uri>?>(null) }
+  var delete by remember { mutableStateOf(setOf<Uri>()) }
+  var note by remember { mutableStateOf("") }
+  val list = remember(version) {
     val out = mutableListOf<Pair<String, Uri>>()
     val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
     c.contentResolver.query(base, arrayOf("_id", "_display_name"), "relative_path LIKE ?", arrayOf("Movies/ClipperSendiri%"), "date_added DESC")?.use {
       while (it.moveToNext()) out += it.getString(1) to ContentUris.withAppendedId(base, it.getLong(0)) }
     out
   }
+  if (note.isNotEmpty()) Text(note)
   if (list.isEmpty()) Text("No rendered clips yet")
-  list.forEach { (name, uri) -> Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-    Text(name)
+  else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    OutlinedButton({ picked = if (picked.size == list.size) emptySet() else list.map { it.second }.toSet() }) { Text(if (picked.size == list.size) "Clear selection" else "Select all") }
+    if (picked.isNotEmpty()) Button({ delete = picked }) { Text("Delete ${picked.size}") }
+  }
+  list.forEach { (name, uri) -> key(uri) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+    val thumb = remember { runCatching { c.contentResolver.loadThumbnail(uri, android.util.Size(360, 640), null).asImageBitmap() }.getOrNull() }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Checkbox(uri in picked, { picked = if (it) picked + uri else picked - uri })
+      if (thumb != null) Image(thumb, null, Modifier.padding(end = 10.dp).size(54.dp, 96.dp))
+      Text(name, Modifier.weight(1f))
+    }
     Row {
       TextButton({ runCatching { c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } }) { Text("Play") }
       TextButton({ c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) }) { Text("Share") }
+      TextButton({ rename = name to uri }) { Text("Rename") }
+      TextButton({ delete = setOf(uri) }) { Text("Delete") }
     }
-  } } }
+  } } } }
+  rename?.let { (old, uri) ->
+    var name by remember(uri) { mutableStateOf(old.removeSuffix(".mp4")) }
+    AlertDialog({ rename = null }, { TextButton({
+      note = runCatching { c.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".mp4") }, null, null); "" }.getOrDefault("Rename failed")
+      version++; rename = null }, enabled = name.isNotBlank()) { Text("Save") } },
+      dismissButton = { TextButton({ rename = null }) { Text("Cancel") } },
+      title = { Text("Rename clip") }, text = { OutlinedTextField(name, { name = it }) })
+  }
+  if (delete.isNotEmpty()) AlertDialog({ delete = emptySet() }, { TextButton({
+    val failed = delete.count { runCatching { c.contentResolver.delete(it, null, null) }.getOrDefault(0) == 0 }
+    note = if (failed > 0) "$failed clip(s) could not be deleted" else ""
+    picked = picked - delete; delete = emptySet(); version++ }) { Text("Delete") } },
+    dismissButton = { TextButton({ delete = emptySet() }) { Text("Cancel") } },
+    title = { Text("Delete ${delete.size} video(s)?") }, text = { Text("The files are removed from your gallery. This cannot be undone.") })
 }
 
 @Composable fun AppTheme(body: @Composable () -> Unit) {

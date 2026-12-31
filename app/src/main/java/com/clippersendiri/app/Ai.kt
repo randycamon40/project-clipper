@@ -37,12 +37,12 @@ private fun call(c: Context, path: String, body: String? = null): String {
 
 fun findMoments(c: Context, p: Project, ask: String): List<Clip> {
   val model = secure(c).let { it.getString("model_" + it.getString("provider", "Groq"), "")!! }
-  val subs = Engine.captions(c, p)
+  val subs = Engine.lines(c, p, Clip(0, if (p.dur > 0) p.dur else 86400, "", 0))
   check(subs.isNotEmpty()) { "This video has no captions. Use AI Yourself." }
   val chunks = mutableListOf(StringBuilder())
   subs.chunked(3).forEach { g ->
     if (chunks.last().length > 12000) chunks.add(StringBuilder())
-    chunks.last().append("[${hms(g.first().first.toInt())}] ${g.joinToString(" ") { it.third }}\n") }
+    chunks.last().append("[${hms(g.first().s.toInt())}] ${g.joinToString(" ") { it.text }}\n") }
   val all = chunks.joinToString("\n") { part ->
     val body = JSONObject().put("model", model).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "$ask\n\nTimestamped transcript:\n$part")))
     JSONObject(call(c, "/chat/completions", body.toString())).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
