@@ -15,23 +15,25 @@ data class Panel(val z: Float = 1f, val x: Float = .5f, val y: Float = .5f, val 
 data class Clip(val s: Int, val e: Int, val hook: String, val score: Int, val on: Boolean = true)
 data class Project(val url: String = "", val title: String = "", val thumb: String = "", val dur: Int = 0, val local: Boolean = false,
   val clips: List<Clip> = emptyList(), val ratio: Float = .45f, val top: Panel = Panel(3f, 1f, 1f), val bot: Panel = Panel(),
-  val cam: Boolean = false, val q: Int = 1080, val subs: Boolean = true, val style: Int = 0)
+  val cam: Boolean = false, val q: Int = 1080, val subs: Boolean = true, val style: Int = 0, val full: Boolean = false) { val whole get() = local || full }
+
 data class Found(val url: String, val title: String, val info: String, val thumb: String)
 
 fun Panel.json() = JSONArray(listOf(z, x, y, flip))
 fun panel(a: JSONArray) = Panel(a.getDouble(0).toFloat(), a.getDouble(1).toFloat(), a.getDouble(2).toFloat(), a.getBoolean(3))
 fun Project.json() = JSONObject().put("url", url).put("title", title).put("thumb", thumb).put("dur", dur).put("local", local)
-  .put("ratio", ratio).put("top", top.json()).put("bot", bot.json()).put("cam", cam).put("q", q).put("subs", subs).put("style", style)
+  .put("ratio", ratio).put("top", top.json()).put("bot", bot.json()).put("cam", cam).put("q", q).put("subs", subs).put("style", style).put("full", full)
   .put("clips", JSONArray(clips.map { JSONArray(listOf(it.s, it.e, it.hook, it.score, it.on)) })).toString()
 fun project(t: String): Project = JSONObject(t).run {
   val c = getJSONArray("clips")
   Project(getString("url"), getString("title"), getString("thumb"), getInt("dur"), getBoolean("local"),
     List(c.length()) { c.getJSONArray(it).run { Clip(getInt(0), getInt(1), getString(2), getInt(3), getBoolean(4)) } },
-    getDouble("ratio").toFloat(), panel(getJSONArray("top")), panel(getJSONArray("bot")), getBoolean("cam"), getInt("q"), getBoolean("subs"), optInt("style", 0))
+    getDouble("ratio").toFloat(), panel(getJSONArray("top")), panel(getJSONArray("bot")), getBoolean("cam"), getInt("q"), getBoolean("subs"), optInt("style", 0), optBoolean("full"))
 }
 
 fun secs(t: String) = t.replace(" ", "").trim(':').split(":").fold(0) { a, b -> a * 60 + (b.toIntOrNull() ?: 0) }
 fun friendly(m: String) = when {
+  m.contains("403") || m.contains("ffmpeg exited") -> "YouTube blocked the section download (403)."
   m.contains("sign in", true) -> "YouTube refused this video. Tap Update yt-dlp, try mobile data or another video."
   m.contains("private", true) -> "This video is private."
   m.contains("resolve host", true) || m.contains("urlopen", true) -> "No internet connection."
@@ -65,7 +67,7 @@ fun crop(w: Int, h: Int, aspect: Float, p: Panel): IntArray {
 object Engine {
   private var ready = false
   @Synchronized fun init(c: Context) { if (!ready) { YoutubeDL.getInstance().init(c); FFmpeg.getInstance().init(c); ready = true } }
-  fun update(c: Context): String { init(c); YoutubeDL.getInstance().updateYoutubeDL(c, YoutubeDL.UpdateChannel.STABLE); return YoutubeDL.getInstance().version(c) ?: "" }
+  fun update(c: Context): String { init(c); YoutubeDL.getInstance().updateYoutubeDL(c, YoutubeDL.UpdateChannel.NIGHTLY); return YoutubeDL.getInstance().version(c) ?: "" }
   fun info(c: Context, url: String): Project = try { fetch(c, url) } catch (e: Exception) { runCatching { update(c) }; fetch(c, url) }
   private fun fetch(c: Context, url: String): Project { init(c); val i = YoutubeDL.getInstance().getInfo(YoutubeDLRequest(url))
     return Project(url, i.title ?: "Video", i.thumbnail ?: "", i.duration) }
@@ -77,14 +79,32 @@ object Engine {
   fun section(c: Context, p: Project, k: Clip, say: (String) -> Unit): File {
     if (p.local) return File(p.url)
     init(c)
-    val f = File(c.cacheDir, "v${p.url.hashCode()}_${k.s}_${k.e}_${p.q}.mp4")
+    val f = File(c.cacheDir, if (p.full) "full${p.url.hashCode()}_${p.q}.mp4" else "v${p.url.hashCode()}_${k.s}_${k.e}_${p.q}.mp4")
     if (f.length() > 0) return f
-    val r = YoutubeDLRequest(p.url).addOption("-f", "bv*[height<=${p.q}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=${p.q}]+ba/b")
-      .addOption("--download-sections", "*${k.s}-${k.e}").addOption("--force-keyframes-at-cuts")
-      .addOption("--merge-output-format", "mp4").addOption("-o", f.absolutePath)
-    YoutubeDL.getInstance().execute(r, "dl") { pc, _, _ -> say("Downloading ${pc.toInt().coerceAtLeast(0)}%") }
-    check(f.length() > 0) { "Download failed. Try Update yt-dlp." }
-    return f
+    fun get(client: String?) {
+      val r = YoutubeDLRequest(p.url).addOption("-f", "bv*[height<=${p.q}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=${p.q}]+ba/b[height<=${p.q}]/b")
+        .addOption("--merge-output-format", "mp4").addOption("-o", f.absolutePath)
+      if (!p.full) r.addOption("--download-sections", "*${k.s}-${k.e}").addOption("--force-keyframes-at-cuts")
+      if (client != null) r.addOption("--extractor-args", "youtube:player_client=$client")
+      YoutubeDL.getInstance().execute(r, "dl") { pc, _, _ -> say("Downloading ${pc.toInt().coerceAtLeast(0)}%") }
+      check(f.length() > 0) { "Download failed." }
+    }
+    var error: Exception? = null
+    val prefs = c.getSharedPreferences("ytdlp", 0)
+    var stale = ""
+    if (System.currentTimeMillis() - prefs.getLong("updated", 0) > 86_400_000) {
+      say("Updating yt-dlp…")
+      runCatching { update(c) }.onSuccess { prefs.edit().putLong("updated", System.currentTimeMillis()).apply() }
+        .onFailure { stale = " yt-dlp update failed, check your connection." }
+    }
+    // Each client returns different stream URLs; the last try uses a fresh nightly yt-dlp.
+    for ((n, client) in listOf(null, "web_safari", "android_vr").withIndex()) {
+      try {
+        say("Downloading (try ${n + 1}/3)"); get(client); return f
+      } catch (e: YoutubeDL.CanceledException) { throw e }
+      catch (e: Exception) { error = e; f.delete() }
+    }
+    throw Exception(friendly(error?.message ?: "Download failed") + " (yt-dlp ${YoutubeDL.getInstance().version(c)})" + stale)
   }
   /** YouTube captions (json3) as triples of start, end, text in seconds */
   fun captions(c: Context, p: Project): List<Triple<Double, Double, String>> = runCatching {
@@ -151,7 +171,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       else "[0:v]split[a][b];[a]${part(p.top, th)}[t];[b]${part(p.bot, 1920 - th)}[u];[t][u]vstack,$burn[v]"
     val out = File(c.cacheDir, "out.mp4")
     val cmd = mutableListOf(c.applicationInfo.nativeLibraryDir + "/libffmpeg.so", "-y", "-nostdin")
-    if (p.local) cmd += listOf("-ss", "${k.s}", "-t", "${k.e - k.s}")
+    if (p.whole) cmd += listOf("-ss", "${k.s}", "-t", "${k.e - k.s}")
     cmd += listOf("-i", src.path, "-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-af", "loudnorm=I=-14:TP=-1.5",
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-fpsmax", "60",
       "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", out.path)

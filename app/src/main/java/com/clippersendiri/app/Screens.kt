@@ -24,13 +24,15 @@ import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
 import java.io.File
 
-@Composable fun Header(title: String, back: (() -> Unit)?) = Row(verticalAlignment = Alignment.CenterVertically) {
+@Composable fun Header(title: String, back: (() -> Unit)?, gear: (() -> Unit)? = null) = Row(verticalAlignment = Alignment.CenterVertically) {
   if (back != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
   else Box(Modifier.padding(end = 12.dp).size(40.dp).background(Color(0xFF12A866), RoundedCornerShape(10.dp)), Alignment.Center) { Icon(Icons.Filled.ContentCut, null, tint = Color.White) }
   Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+  if (gear != null) { Spacer(Modifier.weight(1f)); IconButton(gear) { Icon(Icons.Filled.Settings, "Settings") } }
 }
 @Composable fun BottomBar(tab: Int, f: (Int) -> Unit) = NavigationBar(containerColor = Color(0xFF0A2A1C)) {
-  listOf(Icons.Filled.Home to "Home", Icons.Filled.Description to "Drafts", Icons.Filled.History to "History", Icons.Filled.Settings to "Settings").forEachIndexed { i, (icon, name) ->
+  listOf(Triple(0, Icons.Filled.Home, "Home"), Triple(4, Icons.Filled.TrackChanges, "Radar"), Triple(1, Icons.Filled.Description, "Drafts"),
+    Triple(2, Icons.Filled.History, "History"), Triple(3, Icons.Filled.Settings, "Settings")).forEach { (i, icon, name) ->
     NavigationBarItem(tab == i, { f(i) }, { Icon(icon, name) }, label = { Text(name) }) }
 }
 @Composable fun Step(n: Int, title: String) = Row(verticalAlignment = Alignment.CenterVertically) {
