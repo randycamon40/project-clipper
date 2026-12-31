@@ -1,0 +1,155 @@
+package com.clippersendiri.app
+import android.content.*
+import android.net.Uri
+import androidx.compose.foundation.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalClipboardManager
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import coil.compose.AsyncImage
+import java.io.File
+
+@Composable fun Header(title: String, back: (() -> Unit)?) = Row(verticalAlignment = Alignment.CenterVertically) {
+  if (back != null) IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+  else Box(Modifier.padding(end = 12.dp).size(40.dp).background(Color(0xFF12A866), RoundedCornerShape(10.dp)), Alignment.Center) { Icon(Icons.Filled.ContentCut, null, tint = Color.White) }
+  Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+}
+@Composable fun BottomBar(tab: Int, f: (Int) -> Unit) = NavigationBar(containerColor = Color(0xFF0A2A1C)) {
+  listOf(Icons.Filled.Home to "Home", Icons.Filled.Description to "Drafts", Icons.Filled.History to "History").forEachIndexed { i, (icon, name) ->
+    NavigationBarItem(tab == i, { f(i) }, { Icon(icon, name) }, label = { Text(name) }) }
+}
+@Composable fun Step(n: Int, title: String) = Row(verticalAlignment = Alignment.CenterVertically) {
+  Box(Modifier.size(28.dp).background(MaterialTheme.colorScheme.primary, CircleShape), Alignment.Center) { Text("$n", color = Color(0xFF04120D), fontWeight = FontWeight.Bold) }
+  Text("  $title", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+}
+
+@Composable fun Drafts(store: SharedPreferences, open: (String, Project) -> Unit, removed: (String) -> Unit) {
+  var version by remember { mutableStateOf(0) }
+  var search by remember { mutableStateOf("") }
+  var rename by remember { mutableStateOf<Pair<String, Project>?>(null) }
+  var delete by remember { mutableStateOf<Pair<String, Project>?>(null) }
+  val all = remember(version) { store.all.mapNotNull { (k, v) -> if (k.toLongOrNull() == null) null else runCatching { k to project(v as String) }.getOrNull() }.sortedByDescending { it.first } }
+  fun save(k: String, p: Project) { store.edit().putString(k, p.json()).apply(); version++ }
+  val c = LocalContext.current
+  var out by remember { mutableStateOf("") }
+  var note by remember { mutableStateOf("") }
+  val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u ->
+    if (u != null) note = runCatching { c.contentResolver.openOutputStream(u)!!.use { it.write(out.toByteArray()) }; "Draft exported" }.getOrDefault("Export failed") }
+  val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+    if (u != null) note = runCatching { val d = project(c.contentResolver.openInputStream(u)!!.use { it.readBytes().decodeToString() })
+      require(!d.local); save(System.currentTimeMillis().toString(), d); "Draft imported" }.getOrDefault("Not a valid link-based draft") }
+  OutlinedButton({ importer.launch("*/*") }) { Text("Import draft") }
+  if (note.isNotEmpty()) Text(note)
+  OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search drafts") })
+  if (all.isEmpty()) Text("No drafts yet")
+  all.filter { it.second.title.contains(search, true) }.forEach { d ->
+    val (k, p) = d
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) { Column(Modifier.padding(12.dp)) {
+      if (p.thumb.isNotEmpty()) AsyncImage(p.thumb, null, Modifier.fillMaxWidth().height(140.dp))
+      Text(p.title, fontWeight = FontWeight.Bold)
+      Text("${p.clips.size} clips · ${if (p.clips.isEmpty()) "Draft" else "Ready"}")
+      Row {
+        TextButton({ open(k, p) }) { Text("Open") }
+        TextButton({ rename = d }) { Text("Rename") }
+        TextButton({ save(System.currentTimeMillis().toString(), p.copy(title = p.title + " Copy")) }) { Text("Copy") }
+        TextButton({ delete = d }) { Text("Delete") }
+      }
+      if (!p.local) TextButton({ out = p.json(); exporter.launch("draft_$k.json") }) { Text("Export JSON") }
+    } }
+  }
+  rename?.let { (k, p) ->
+    var name by remember(k) { mutableStateOf(p.title) }
+    AlertDialog({ rename = null }, { TextButton({ save(k, p.copy(title = name)); removed(k); rename = null }) { Text("Save") } },
+      title = { Text("Rename") }, text = { OutlinedTextField(name, { name = it }) })
+  }
+  delete?.let { (k, p) ->
+    AlertDialog({ delete = null }, { TextButton({
+      store.edit().remove(k).apply(); removed(k)
+      if (p.local && all.none { it.first != k && it.second.url == p.url }) File(p.url).delete()
+      version++; delete = null }) { Text("Delete") } },
+      dismissButton = { TextButton({ delete = null }) { Text("Cancel") } },
+      title = { Text("Delete draft?") }, text = { Text("Rendered videos are kept.") })
+  }
+}
+
+@Composable fun History() {
+  val c = LocalContext.current
+  val list = remember {
+    val out = mutableListOf<Pair<String, Uri>>()
+    val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+    c.contentResolver.query(base, arrayOf("_id", "_display_name"), "relative_path LIKE ?", arrayOf("Movies/ClipperSendiri%"), "date_added DESC")?.use {
+      while (it.moveToNext()) out += it.getString(1) to ContentUris.withAppendedId(base, it.getLong(0)) }
+    out
+  }
+  if (list.isEmpty()) Text("No rendered clips yet")
+  list.forEach { (name, uri) -> Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+    Text(name)
+    Row {
+      TextButton({ runCatching { c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } }) { Text("Play") }
+      TextButton({ c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) }) { Text("Share") }
+    }
+  } } }
+}
+
+@Composable fun AppTheme(body: @Composable () -> Unit) {
+  val mint = Color(0xFF22FF9A); val dark = Color(0xFF04120D); val card = Color(0xFF0A1F16); val text = Color(0xFFF0FDF4)
+  MaterialTheme(darkColorScheme(primary = mint, onPrimary = dark, secondaryContainer = mint, onSecondaryContainer = dark,
+    background = dark, surface = dark, onBackground = text, onSurface = text, surfaceVariant = card, onSurfaceVariant = Color(0xFF86A895),
+    surfaceContainer = card, surfaceContainerHigh = card, surfaceContainerHighest = card, surfaceContainerLow = card,
+    outline = Color(0xFF14532D), outlineVariant = Color(0xFF14532D)),
+    shapes = Shapes(extraSmall = RoundedCornerShape(20.dp), small = RoundedCornerShape(16.dp), medium = RoundedCornerShape(22.dp)), content = body)
+}
+
+@Composable fun Home(p: Project, busy: Boolean, open: (String) -> Unit, search: (String, (List<Found>) -> Unit) -> Unit,
+  gallery: () -> Unit, mode: (Boolean) -> Unit, resume: () -> Unit, update: () -> Unit) {
+  val clip = LocalClipboardManager.current
+  var url by remember { mutableStateOf("") }
+  var q by remember { mutableStateOf("") }
+  var results by remember { mutableStateOf(listOf<Found>()) }
+  val valid = url.startsWith("http") || "youtu" in url
+  val fill = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color(0xFF0A1F16), focusedContainerColor = Color(0xFF0A1F16))
+  Column(Modifier.drawBehind {
+    val step = 32.dp.toPx(); val line = Color(0x1422FF9A)
+    var x = 0f; while (x < size.width) { drawLine(line, Offset(x, 0f), Offset(x, size.height)); x += step }
+    var y = 0f; while (y < size.height) { drawLine(line, Offset(0f, y), Offset(size.width, y)); y += step }
+  }, Arrangement.spacedBy(14.dp)) {
+    Text("Create clip", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.ExtraBold)
+    Text("YouTube, Kick VOD, or Google Drive", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+    OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true, colors = fill, placeholder = { Text("Paste a video link") },
+      leadingIcon = { Icon(Icons.Filled.Link, null) }, trailingIcon = { IconButton({ url = clip.getText()?.text ?: "" }) { Icon(Icons.Filled.ContentPaste, "Paste") } })
+    Button({ if (url.isBlank()) url = clip.getText()?.text ?: "" else open(url) }, Modifier.fillMaxWidth().height(60.dp), enabled = !busy) {
+      Text(if (valid) "Open link" else "Paste link", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+    OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, colors = fill, placeholder = { Text("Search YouTube") },
+      leadingIcon = { Icon(Icons.Filled.Search, null) }, trailingIcon = { TextButton({ search(q) { results = it } }, enabled = q.isNotBlank() && !busy) { Text("Go") } })
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      listOf(Triple(Icons.Filled.ContentCut, "Split", { mode(false) }), Triple(Icons.Filled.CameraAlt, "Cam", { mode(true) }),
+        Triple(Icons.Filled.VideoLibrary, "Gallery", gallery), Triple(Icons.Filled.Refresh, "yt-dlp", update)).forEach { (icon, name, act) ->
+        Card(onClick = act, enabled = !busy, modifier = Modifier.weight(1f).height(84.dp),
+          border = if (name == (if (p.cam) "Cam" else "Split")) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
+          Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary); Text(name, fontWeight = FontWeight.Bold) } } } }
+    results.forEach { v -> Card(onClick = { if (!busy) open(v.url) }, modifier = Modifier.fillMaxWidth()) {
+      AsyncImage(v.thumb, null, Modifier.fillMaxWidth().height(150.dp))
+      Text("${v.title}\n${v.info}", Modifier.padding(12.dp)) } }
+    if (p.url.isNotEmpty()) Card(onClick = resume, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+      Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (p.thumb.isNotEmpty()) AsyncImage(p.thumb, null, Modifier.padding(end = 12.dp).size(130.dp, 76.dp))
+        Column { Text("Recent", color = MaterialTheme.colorScheme.primary); Text(p.title, fontWeight = FontWeight.Bold, maxLines = 2)
+          Text("${p.clips.size} clips · ${hms(p.dur)}", color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
+  }
+}
