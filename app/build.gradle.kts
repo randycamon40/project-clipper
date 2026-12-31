@@ -1,7 +1,7 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 android {
   namespace = "com.clippersendiri.app"; compileSdk = 35
-  defaultConfig { applicationId = "com.clippersendiri.app"; minSdk = 29; targetSdk = 35; versionCode = 5; versionName = "1.4"
+  defaultConfig { applicationId = "com.clippersendiri.app"; minSdk = 29; targetSdk = 35; versionCode = 7; versionName = "1.6"
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } }
   signingConfigs { getByName("debug") { storeFile = file("debug.p12"); storeType = "pkcs12"; storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" } }
   buildFeatures { compose = true }
