@@ -65,12 +65,13 @@ class MainActivity : ComponentActivity() {
 
   Scaffold(bottomBar = { if (screen == 0) BottomBar(tab) { tab = it; msg = "" } }) { pad ->
   Column(Modifier.fillMaxSize().padding(pad).padding(16.dp).verticalScroll(key(screen, tab) { rememberScrollState() }), Arrangement.spacedBy(12.dp)) {
-    Header(if (tab == 1) "Drafts" else if (tab == 2) "History" else listOf("Clipper Sendiri", "Choose Video Section", "Review moments", "Editor")[screen],
+    Header(if (tab == 1) "Drafts" else if (tab == 2) "History" else if (tab == 3) "Settings" else listOf("Clipper Sendiri", "Choose Video Section", "Review moments", "Editor")[screen],
       if (screen > 0) { { screen--; msg = "" } } else null)
     if (msg.isNotEmpty()) Text(msg, color = Color(0xFFFACC15))
     if (tab == 1) Drafts(store, { k, d -> id = k; p = d; tab = 0; screen = if (d.clips.isEmpty()) 1 else 2 }) { k ->
       if (k == id) { val t = store.getString(k, null); p = if (t == null) Project() else project(t); if (t == null) { store.edit().remove("p").remove("id").apply(); fresh() } } }
     else if (tab == 2) History()
+    else if (tab == 3) SettingsScreen()
     else when (screen) {
       0 -> Home(p, busy, { open(it) },
         { q, done -> work { done(withContext(Dispatchers.IO) { Engine.search(c, q) }) } },
@@ -84,22 +85,37 @@ class MainActivity : ComponentActivity() {
         var len by remember { mutableStateOf("60-120") }
         var copied by remember { mutableStateOf(false) }
         var hint by remember { mutableStateOf("") }
+        var api by remember { mutableStateOf(false) }
+        val ask = "Find the 3-5 best moments in this video for Shorts, each $len seconds, non-overlapping, starting and ending on complete sentences or reactions. Only use 00:00:00 to ${hms(p.dur)}. Hook text uses the video's language. $hint\nReply with ONLY one line of JSON, no explanation:\n{\"clips\":[{\"start_time\":\"00:01:05\",\"end_time\":\"00:01:48\",\"hook_text\":\"short title\",\"score\":90}]}"
         if (p.thumb.isNotEmpty()) AsyncImage(p.thumb, null, Modifier.fillMaxWidth().height(180.dp))
         Text("${p.title}\n${hms(p.dur)}")
         Chips(listOf("Manual time" to true, "Find moments" to false), manual) { manual = it }
         if (!manual) {
           Chips(listOf("Podcast 60-120s" to "60-120", "Gaming 20-45s" to "20-45"), len) { len = it; copied = false }
+          Chips(listOf("AI Yourself" to false, "AI provider" to true), api) { api = it }
           OutlinedTextField(hint, { hint = it; copied = false }, Modifier.fillMaxWidth(), label = { Text("AI instruction (optional)") })
+          if (api) {
+            val keys = remember { secure(c) }
+            val model = keys.getString("model_" + keys.getString("provider", "Groq"), "")!!
+            Text(if (model.isEmpty()) "Choose a model in Settings first" else "Model: $model")
+            Big("Find moments", model.isNotEmpty() && !busy && !p.local) { work {
+              val got = withContext(Dispatchers.IO) { findMoments(c, p, ask) }
+              check(got.isNotEmpty()) { "No moments found. Try another model." }
+              p = p.copy(clips = got); screen = 2 } }
+          } else {
           Step(1, "Copy prompt")
-          OutlinedButton({ clip.setText(AnnotatedString("Find the 3-5 best moments in this video for Shorts, each $len seconds, non-overlapping, starting and ending on complete sentences or reactions. Only use 00:00:00 to ${hms(p.dur)}. Hook text uses the video's language. $hint\nReply with ONLY one line of JSON, no explanation:\n{\"clips\":[{\"start_time\":\"00:01:05\",\"end_time\":\"00:01:48\",\"hook_text\":\"short title\",\"score\":90}]}")); copied = true }) { Text(if (copied) "Copied ✓" else "Copy prompt") }
+          OutlinedButton({ clip.setText(AnnotatedString(ask)); copied = true }) { Text(if (copied) "Copied ✓" else "Copy prompt") }
           Step(2, "Ask Gemini in YouTube"); Text("Tap ⋮ or Ask, paste, send, then copy the answer.")
           if (!p.local) OutlinedButton({ runCatching { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.url))) } }) { Text("Open in YouTube") }
           Step(3, "Paste the answer")
+          }
         }
+        if (manual || !api) {
         OutlinedTextField(answer, { answer = it }, Modifier.fillMaxWidth().height(140.dp), placeholder = { Text(if (manual) "0:00-0:15, one per line" else "Paste Gemini's answer") })
         val found = parse(answer, p.dur)
         Text("${found.size} clips detected")
         Big(if (manual) "Take clips" else "Use AI result", found.isNotEmpty()) { p = p.copy(clips = found); screen = 2 }
+        }
       }
       2 -> {
         fun set(i: Int, k: Clip) { p = p.copy(clips = p.clips.toMutableList().also { it[i] = k }) }
@@ -125,6 +141,8 @@ class MainActivity : ComponentActivity() {
   val c = LocalContext.current; val d = LocalDensity.current
   val now by rememberUpdatedState(p)
   var frame by remember { mutableStateOf<Bitmap?>(null) }
+  var path by remember { mutableStateOf("") }
+  var play by remember { mutableStateOf(false) }
   var state by remember { mutableStateOf("Downloading preview…") }
   var top by remember { mutableStateOf(true) }
   val first = p.clips.first { it.on }
@@ -132,6 +150,7 @@ class MainActivity : ComponentActivity() {
     frame = null
     try { frame = withContext(Dispatchers.IO) {
       val f = Engine.section(c, p, first) { state = it }
+      path = f.path
       val m = MediaMetadataRetriever().apply { setDataSource(f.path) }
       m.getFrameAtTime(((if (p.local) first.s else 0) + (first.e - first.s) / 2) * 1_000_000L).also { m.release() } } }
     catch (e: Exception) { state = e.message ?: "Preview failed" }
@@ -169,6 +188,9 @@ class MainActivity : ComponentActivity() {
     TextButton({ pos++; set(hist[pos]) }, enabled = pos < hist.lastIndex) { Text("↷ Redo") }
     if (!p.cam) FilterChip(lock, { lock = !lock }, { Text("Lock ratio") })
   }
+  OutlinedButton({ play = !play }) { Text(if (play) "Close player" else "▶ Play source clip") }
+  if (play) androidx.compose.ui.viewinterop.AndroidView({ ctx -> android.widget.VideoView(ctx).apply {
+    setVideoPath(path); setOnPreparedListener { if (p.local) seekTo(first.s * 1000); start() } } }, Modifier.fillMaxWidth().height(220.dp))
   Chips(listOf("Split" to false, "Cam" to true), p.cam) { set(p.copy(cam = it)) }
   Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
     if (p.cam) View(true, 480f) else {
