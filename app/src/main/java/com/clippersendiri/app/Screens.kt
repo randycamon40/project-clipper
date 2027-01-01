@@ -107,6 +107,8 @@ import java.io.File
   }
   var search by remember { mutableStateOf("") }
   var largest by remember { mutableStateOf(false) }
+  var upload by remember { mutableStateOf<Pair<String, Uri>?>(null) }
+  upload?.let { (n, u) -> FullScreen({ upload = null }) { Upload(n, u) { upload = null } } }
   var play by remember { mutableStateOf<Uri?>(null) }
   val sizes = remember(version) { list.associate { it.second to runCatching { c.contentResolver.openFileDescriptor(it.second, "r")!!.use { f -> f.statSize } }.getOrDefault(0L) } }
   Section("${list.size} klip · %.1f MB".format(sizes.values.sum() / 1e6)) {
@@ -130,6 +132,7 @@ import java.io.File
     Row(Modifier.fillMaxWidth(), Arrangement.End) {
       IconButton({ play = if (play == uri) null else uri }) { Icon(if (play == uri) Icons.Filled.Close else Icons.Filled.PlayArrow, "Putar") }
       IconButton({ c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) }) { Icon(Icons.Filled.Share, "Bagikan") }
+      IconButton({ upload = name to uri }) { Icon(Icons.Filled.AutoAwesome, "Siap Upload") }
       IconButton({ rename = name to uri }) { Icon(Icons.Filled.Edit, "Ganti nama") }
       IconButton({ delete = setOf(uri) }) { Icon(Icons.Filled.Delete, "Hapus") }
     }

@@ -96,3 +96,9 @@ fun findMoments(c: Context, p: Project, ask: String): List<Clip> {
   models.filter { it.contains(filter, true) }.take(30).forEach { m -> TextButton({ model = m; s.edit().putString("model_$name", m).apply() }) { Text(if (m == model) "✓ $m" else m) } }
   if (key.isNotEmpty()) TextButton({ s.edit().remove("key_$name").apply(); key = ""; status = "Not filled" }) { Text("Delete key") }
 }
+
+fun aiText(c: Context, prompt: String): String {
+  val model = secure(c).let { it.getString("model_" + it.getString("provider", "Groq"), "")!! }
+  val body = JSONObject().put("model", model).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+  return JSONObject(call(c, "/chat/completions", body.toString())).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+}
