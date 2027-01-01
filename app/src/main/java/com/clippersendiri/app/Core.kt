@@ -22,13 +22,13 @@ data class Fx(val hookOn: Boolean = true, val freeze: Boolean = false, val tts: 
   val subY: Float = .8f, val subSize: Float = 84f, val kar: Boolean = true, val off: Float = 0f, val wmImg: String = "", val wmText: String = "",
   val wmX: Float = .78f, val wmY: Float = .07f, val wmSize: Float = .2f, val aspect: Int = 0, val font: Int = 0,
   val sfx: Int = 0, val trans: Int = 0, val bgm: Int = 0, val bgmFile: String = "", val vol: Float = .25f,
-  val intro: Boolean = false, val outro: Boolean = false, val still: Float = 0f, val track: Boolean = false, val cut: Boolean = false) {
+  val intro: Boolean = false, val outro: Boolean = false, val still: Float = 0f, val track: Boolean = false, val cut: Boolean = false, val transDur: Float = .4f, val sfxLen: Float = 1f) {
   val w get() = if (aspect == 3) 1920 else 1080
   val h get() = listOf(1920, 1350, 1080, 1080)[aspect.coerceIn(0, 3)] }
-fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect, font, sfx, trans, bgm, bgmFile, vol, intro, outro, still, track, cut))
+fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect, font, sfx, trans, bgm, bgmFile, vol, intro, outro, still, track, cut, transDur, sfxLen))
 fun fx(a: JSONArray?) = if (a == null) Fx() else a.run { fun f(i: Int) = getDouble(i).toFloat()
   Fx(getBoolean(0), getBoolean(1), getBoolean(2), f(3), f(4), f(5), f(6), getBoolean(7), f(8), getString(9), getString(10), f(11), f(12), f(13), optInt(14), optInt(15),
-  optInt(16), optInt(17), optInt(18), optString(19), optDouble(20, .25).toFloat(), optBoolean(21), optBoolean(22), optDouble(23, 0.0).toFloat(), optBoolean(24), optBoolean(25)) }
+  optInt(16), optInt(17), optInt(18), optString(19), optDouble(20, .25).toFloat(), optBoolean(21), optBoolean(22), optDouble(23, 0.0).toFloat(), optBoolean(24), optBoolean(25), optDouble(26, .4).toFloat(), optDouble(27, 1.0).toFloat()) }
 data class Project(val url: String = "", val title: String = "", val thumb: String = "", val dur: Int = 0, val local: Boolean = false,
   val clips: List<Clip> = emptyList(), val ratio: Float = .45f, val top: Panel = Panel(3f, 1f, 1f), val bot: Panel = Panel(),
   val cam: Boolean = false, val q: Int = 1080, val subs: Boolean = true, val style: Int = 0, val full: Boolean = false, val fx: Fx = Fx()) { val whole get() = local || full }
@@ -89,9 +89,9 @@ object Engine {
   private fun fetch(c: Context, url: String): Project { init(c); val i = YoutubeDL.getInstance().getInfo(YoutubeDLRequest(url))
     return Project(url, i.title ?: "Video", i.thumbnail ?: "", i.duration) }
   fun search(c: Context, q: String): List<Found> { init(c)
-    val out = YoutubeDL.getInstance().execute(YoutubeDLRequest("ytsearch8:$q").addOption("--flat-playlist").addOption("--dump-json")).out
+    val out = YoutubeDL.getInstance().execute(YoutubeDLRequest("ytsearch8:$q").addOption("--flat-playlist").addOption("--dump-json").addOption("--extractor-args", "youtubetab:approximate_date")).out
     return out.lines().filter { it.startsWith("{") }.map { val j = JSONObject(it); val id = j.getString("id")
-      Found("https://youtu.be/$id", j.optString("title"), "${j.optString("channel")} · ${hms(j.optDouble("duration", 0.0).toInt())} · ${j.optLong("view_count")} views", "https://i.ytimg.com/vi/$id/mqdefault.jpg") }
+      Found("https://youtu.be/$id", j.optString("title"), "${j.optString("channel")} · ${hms(j.optDouble("duration", 0.0).toInt())} · ${j.optLong("view_count")} views${age(j.optLong("timestamp")).let { if (it.isEmpty()) "" else " · $it" }}", "https://i.ytimg.com/vi/$id/mqdefault.jpg") }
   }
   @Synchronized fun section(c: Context, p: Project, k: Clip, say: (String) -> Unit): File {
     if (p.local) return File(p.url)
@@ -196,6 +196,8 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     return ForegroundInfo(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
   }
   private var shown = ""
+  private val preview = inputData.getBoolean("preview", false)
+  private val dir = File(c.cacheDir, if (preview) "pv" else "r").apply { mkdirs() }
   private fun say(t: String) {
     if (t == shown) return
     shown = t
@@ -206,10 +208,10 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     try {
       setForeground(notice("Rendering clips"))
       Engine.init(c)
-      val p = project(File(c.filesDir, "job.json").readText())
+      val p = project(File(c.filesDir, if (preview) "preview.json" else "job.json").readText())
       val list = p.clips.filter { it.on }
       val uris = list.mapIndexed { i, k -> render(p, if (p.subs && !p.local && k.lines.isEmpty()) k.copy(lines = Engine.lines(c, p, k)) else k, "${i + 1}/${list.size}") }
-      finished(c, "Render selesai"); Result.success(workDataOf("m" to "Saved to Movies/KlipKat", "uris" to uris.toTypedArray()))
+      if (!preview) finished(c, "Render selesai"); Result.success(workDataOf("m" to "Saved to Movies/KlipKat", "uris" to uris.toTypedArray()))
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) { Result.failure(workDataOf("m" to (e.message ?: "Render failed").takeLast(400))) }
   }
@@ -238,7 +240,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
           words.mapIndexed { n, w -> if (n == i) "{\\c$color\\fscx120\\fscy120}$w{\\c&HFFFFFF&\\fscx100\\fscy100}" else w }.joinToString(" "))
       }
     }
-    return File(c.cacheDir, "c.ass").apply { writeText(b.toString()) }
+    return File(dir, "c.ass").apply { writeText(b.toString()) }
   }
   private suspend fun render(p: Project, k: Clip, n: String): String {
     val src = Engine.section(c, p, k) { say("Clip $n: $it") }
@@ -250,7 +252,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     val x = p.fx; val len = k.e - k.s
     val hooked = x.hookOn && k.hook.isNotBlank()
     var spoken = 0.0
-    val talk = if (hooked && x.tts) File(c.cacheDir, "tts.wav").also { w ->
+    val talk = if (hooked && x.tts) File(dir, "tts.wav").also { w ->
       say("Clip $n: creating hook voice"); speakToFile(c, k.hook, w)
       val r = MediaMetadataRetriever().apply { setDataSource(w.path) }
       spoken = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() / 1000.0; r.release() } else null
@@ -280,7 +282,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       hold > 0 -> ";[ca]adelay=${(hold * 1000).toInt()}:all=1[a]"
       else -> ";[ca]anull[a]"
     }
-    val out = File(c.cacheDir, "out.mp4")
+    val out = File(dir, "out.mp4")
     val cmd = mutableListOf(c.applicationInfo.nativeLibraryDir + "/libffmpeg.so", "-y", "-nostdin")
     if (p.whole) cmd += listOf("-ss", "${k.s}", "-t", "$len")
     cmd += listOf("-i", src.path)
@@ -291,7 +293,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", out.path)
     val base = File(c.noBackupFilesDir, "youtubedl-android/packages")
     fun exec(cmd: List<String>, seconds: Double, each: (String) -> Unit = {}) {
-    val proc = ProcessBuilder(cmd).redirectErrorStream(true)
+    val proc = ProcessBuilder(if (preview) cmd.map { if (it == "veryfast") "ultrafast" else it } else cmd).redirectErrorStream(true)
       .apply { environment()["LD_LIBRARY_PATH"] = "$base/ffmpeg/usr/lib:$base/python/usr/lib" }.start()
     var last = ""
     try {
@@ -307,15 +309,16 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     var base2 = out
     if (x.cut && sound) {
       say("Clip $n: potong hening")
-      val (file, map) = tighten(out, c.cacheDir, total, hold) { args, seconds, each -> exec(cmd.take(3) + args, seconds, each) }
+      val (file, map) = tighten(out, dir, total, hold) { args, seconds, each -> exec(cmd.take(3) + args, seconds, each) }
       base2 = file; shift = map; total = map(total)
     }
-    val done = effects(x, k, hold, total, shift, base2, c.cacheDir) { args, seconds -> say("Clip $n: efek"); exec(cmd.take(3) + args, seconds) }
+    val done = effects(x, k, hold, total, shift, base2, dir) { args, seconds -> say("Clip $n: efek"); exec(cmd.take(3) + args, seconds) }
+    if (preview) { done.copyTo(File(c.cacheDir, "preview.mp4"), true); dir.deleteRecursively(); return "" }
     val v = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, "clip_${System.currentTimeMillis()}.mp4")
       put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/KlipKat") }
     val uri = c.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)!!
     c.contentResolver.openOutputStream(uri)!!.use { o -> done.inputStream().use { it.copyTo(o) } }
-    listOf("out.mp4", "fx.mp4", "final.mp4", "cut.mp4", "still.png").forEach { File(c.cacheDir, it).delete() }
+    listOf("out.mp4", "fx.mp4", "final.mp4", "cut.mp4", "still.png").forEach { File(dir, it).delete() }
     return uri.toString()
   }
 }

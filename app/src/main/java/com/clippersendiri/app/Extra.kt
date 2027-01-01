@@ -115,3 +115,31 @@ suspend fun streamUrl(c: Context, page: String): String {
 @Composable fun Section(title: String, body: @Composable ColumnScope.() -> Unit) = Card(Modifier.fillMaxWidth()) {
   Column(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp)) { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold); body() }
 }
+
+fun age(time: Long): String {
+  if (time <= 0) return ""
+  val d = (System.currentTimeMillis() / 1000 - time) / 86400
+  return when { d < 1 -> "hari ini"; d < 7 -> "$d hari lalu"; d < 30 -> "${d / 7} minggu lalu"; d < 365 -> "${d / 30} bulan lalu"; else -> "${d / 365} tahun lalu" }
+}
+
+/** Renders the current clip with every effect and plays it, without saving to History. */
+@Composable fun ResultPreview(p: Project, k: Clip) {
+  val c = LocalContext.current
+  val wm = remember { WorkManager.getInstance(c) }
+  val works by remember { wm.getWorkInfosForUniqueWorkFlow("preview") }.collectAsState(emptyList())
+  var wanted by remember { mutableStateOf<java.util.UUID?>(null) }
+  val info = works.firstOrNull { it.id == wanted }
+  val busy = wanted != null && info?.state?.isFinished != true
+  OutlinedButton({
+    File(c.filesDir, "preview.json").writeText(p.copy(clips = listOf(k.copy(on = true))).json())
+    val work = OneTimeWorkRequestBuilder<RenderWorker>().setInputData(workDataOf("preview" to true)).build()
+    wanted = work.id; wm.enqueueUniqueWork("preview", ExistingWorkPolicy.REPLACE, work)
+  }, Modifier.fillMaxWidth(), enabled = !busy) { Text(if (busy) info?.progress?.getString("m") ?: "Menyiapkan pratinjau…" else "Pratinjau hasil (dengan semua efek)") }
+  if (info?.state == WorkInfo.State.FAILED) Text(info?.outputData?.getString("m") ?: "Pratinjau gagal")
+  if (info?.state == WorkInfo.State.SUCCEEDED) androidx.compose.ui.window.Dialog({ wanted = null }) {
+    Card { Column(Modifier.padding(10.dp)) {
+      Player(android.net.Uri.fromFile(File(c.cacheDir, "preview.mp4")))
+      TextButton({ wanted = null }, Modifier.align(Alignment.End)) { Text("Tutup") }
+    } }
+  }
+}

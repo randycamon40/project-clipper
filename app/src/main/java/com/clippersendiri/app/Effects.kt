@@ -46,18 +46,19 @@ fun effects(x: Fx, k: Clip, hold: Double, total: Double, shift: (Double) -> Doub
     val args = mutableListOf("-i", clip.path)
     if (own) args += listOf("-stream_loop", "-1", "-i", x.bgmFile)
     val trans = if (x.trans == 1) listOf(2, 3, 4, 2)[m] else x.trans
-    val end = total - .4
+    val td = x.transDur.toDouble()
+    val end = total - td
     val video = when (trans) {
-      2 -> "fade=t=in:d=0.4,fade=t=out:st=$end:d=0.4"
-      3 -> "fade=t=in:d=0.35:color=white,fade=t=out:st=$end:d=0.35:color=white"
-      4 -> "zoompan=z='max(1,1.3-0.75*in_time)':d=1:x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':s=${x.w}x${x.h}:fps=30"
-      5 -> "gblur=sigma=25:enable='lt(t,0.35)+gt(t,$end)'"
-      6 -> "rgbashift=rh=24:bh=-24:enable='lt(t,0.35)+gt(t,$end)'"
-      7 -> "hue=s=0:enable='lt(t,0.35)+gt(t,$end)'"
-      8 -> "pad=iw*2:ih:iw:0,crop=iw/2:ih:x='(iw/2)*min(1,t/0.35)':y=0"
-      9 -> "scale=${x.w * 11 / 10}:${x.h * 11 / 10},crop=${x.w}:${x.h}:x='(iw-ow)/2*(1+sin(t*80)*(lt(t,0.5)+gt(t,$end)))':y='(ih-oh)/2'"
-      10 -> "rotate='if(lt(t,0.4),(0.4-t)*0.6,0)'"
-      11 -> "zoompan=z='1+0.75*max(0,in_time-$end)':d=1:x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':s=${x.w}x${x.h}:fps=30"
+      2 -> "fade=t=in:d=$td,fade=t=out:st=$end:d=$td"
+      3 -> "fade=t=in:d=$td:color=white,fade=t=out:st=$end:d=$td:color=white"
+      4 -> "zoompan=z='max(1,1.3-0.3*in_time/$td)':d=1:x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':s=${x.w}x${x.h}:fps=30"
+      5 -> "gblur=sigma=25:enable='lt(t,$td)+gt(t,$end)'"
+      6 -> "rgbashift=rh=24:bh=-24:enable='lt(t,$td)+gt(t,$end)'"
+      7 -> "hue=s=0:enable='lt(t,$td)+gt(t,$end)'"
+      8 -> "pad=iw*2:ih:iw:0,crop=iw/2:ih:x='(iw/2)*min(1,t/$td)':y=0"
+      9 -> "scale=${x.w * 11 / 10}:${x.h * 11 / 10},crop=${x.w}:${x.h}:x='(iw-ow)/2*(1+sin(t*80)*(lt(t,$td)+gt(t,$end)))':y='(ih-oh)/2'"
+      10 -> "rotate='if(lt(t,$td),($td-t)*0.6,0)'"
+      11 -> "zoompan=z='1+0.3*max(0,in_time-$end)/$td':d=1:x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':s=${x.w}x${x.h}:fps=30"
       else -> "null" }
     var graph = "[0:v]fps=30,$video[v]"
     val mix = mutableListOf("[0:a]")
@@ -70,7 +71,7 @@ fun effects(x: Fx, k: Clip, hold: Double, total: Double, shift: (Double) -> Doub
       // at the start, then on up to 3 excited or questioning subtitle lines
       val cues = listOf(0.0) + k.lines.filter { l -> (hot + funny + "?").any { l.text.lowercase().contains(it) } }
         .map { shift(hold + it.s - k.s + x.off) }.filter { it > 2 && it < total - 1 }.take(3)
-      cues.forEachIndexed { i, at -> graph += ";${tone(e, d)},adelay=${(at * 1000).toInt()}:all=1[s$i]"; mix += "[s$i]" }
+      cues.forEachIndexed { i, at -> graph += ";${tone(e, d)},atempo=${1 / x.sfxLen},adelay=${(at * 1000).toInt()}:all=1[s$i]"; mix += "[s$i]" }
     }
     graph += ";${mix.joinToString("")}amix=inputs=${mix.size}:duration=first:normalize=0,alimiter=limit=0.95[a]"
     main = File(dir, "fx.mp4")

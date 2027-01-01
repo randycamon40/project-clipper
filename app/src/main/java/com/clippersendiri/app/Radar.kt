@@ -139,7 +139,7 @@ fun Modifier.grid() = drawBehind {
           Text(if (real) "Measured" else "Estimate", fontWeight = FontWeight.Bold)
           two.forEachIndexed { i, v ->
             AsyncImage("https://i.ytimg.com/vi/${v.id}/mqdefault.jpg", null, Modifier.size(160.dp, 90.dp))
-            Text(v.channel)
+            Text("${v.channel} · ${age(v.time)}")
             Text("%,.0f views/hour".format(rate[i]) + if (rate[i] > rate[1 - i]) "  · Winner" else "", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             LinearProgressIndicator({ (rate[i] / top).toFloat() }, Modifier.fillMaxWidth().height(10.dp))
           }
@@ -155,7 +155,7 @@ fun Modifier.grid() = drawBehind {
           AsyncImage("https://i.ytimg.com/vi/${v.id}/mqdefault.jpg", null, Modifier.fillMaxWidth().height(170.dp))
           Column(Modifier.padding(12.dp)) {
             Text(v.title, fontWeight = FontWeight.Bold)
-            Text("${v.channel} · ${hms(v.dur)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${v.channel} · ${hms(v.dur)} · ${age(v.time)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (mid > 0) Text("%.1fx median".format(perHour(v, now) / mid), color = Color(0xFFFACC15), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text("Estimate - %,.0f views/hour".format(perHour(v, now)))
             if (v.measured >= 0) Text("Measured - %,.0f views/hour".format(v.measured), color = MaterialTheme.colorScheme.primary)

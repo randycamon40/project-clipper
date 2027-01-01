@@ -103,7 +103,7 @@ import kotlinx.coroutines.*
   EditorBar("Editor", back, pos > 0, pos < hist.lastIndex, { pos--; set(hist[pos]) }, { pos++; set(hist[pos]) }, !running) {
     if (playing) toggle()
     java.io.File(c.filesDir, "job.json").writeText(p.json())
-    wm.enqueueUniqueWork("render", ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<RenderWorker>().build())
+    wm.cancelUniqueWork("preview"); wm.enqueueUniqueWork("render", ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<RenderWorker>().build())
   }
   var info by remember { mutableStateOf(true) }
   LaunchedEffect(running) { if (!running) info = true }
@@ -205,6 +205,7 @@ import kotlinx.coroutines.*
     }
   }
   Text("Sumber ${hms(clip.s)} – ${hms(clip.e)}", style = MaterialTheme.typography.labelMedium)
+  ResultPreview(p, clip)
   Row(verticalAlignment = Alignment.CenterVertically) {
     FilledIconButton({ toggle() }) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play") }
     Slider(at.toFloat().coerceIn(0f, length.toFloat()), { seek(it.toInt()) }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0f..length.toFloat(), colors = sliderColors())
@@ -297,6 +298,8 @@ import kotlinx.coroutines.*
       Text("Opsional. Terdengar di hasil render. Suasana terdeteksi: " + listOf("santai", "semangat", "dramatis", "lucu")[mood(clip)])
       Text("Sound effect"); Chips(sfxNames.mapIndexed { i, s -> s to i }, x.sfx) { fx(x.copy(sfx = it)) }
       Text("Transisi awal & akhir"); Chips(transNames.mapIndexed { i, s -> s to i }, x.trans) { fx(x.copy(trans = it)) }
+      if (x.trans > 0) Knob("Durasi transisi (detik)", x.transDur, .2f..1.5f) { fx(x.copy(transDur = it)) }
+      if (x.sfx > 0) Knob("Panjang sound effect (x)", x.sfxLen, .5f..2f) { fx(x.copy(sfxLen = it)) }
       Text("Backsound"); Chips(bgmNames.mapIndexed { i, s -> s to i }, x.bgm) { if (it == 5) music.launch("audio/*") else fx(x.copy(bgm = it)) }
       if (x.bgm > 0) Knob("Volume backsound", x.vol, .05f..1f) { fx(x.copy(vol = it)) }
       Toggle("Jedag jedug di awal", x.intro) { fx(x.copy(intro = it)) }
