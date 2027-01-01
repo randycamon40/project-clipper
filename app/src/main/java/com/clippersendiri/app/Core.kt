@@ -227,7 +227,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       val uris = list.mapIndexed { i, k -> render(p, if (p.subs && !p.local && k.lines.isEmpty()) k.copy(lines = Engine.lines(c, p, k)) else k, "${i + 1}/${list.size}") }
       // Remember which project made each video, for "Edit ulang" in History.
       if (!preview) c.getSharedPreferences("origin", 0).edit().also { e -> uris.forEach { e.putString(it.toString(), p.url) } }.apply()
-      if (!preview) finished(c, "Render selesai"); Result.success(workDataOf("m" to "Saved to Movies/KlipKat", "uris" to uris.toTypedArray()))
+      if (!preview) finished(c, "Render selesai"); Result.success(workDataOf("m" to "Saved to Movies/KlipKat/output", "uris" to uris.toTypedArray()))
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) { Result.failure(workDataOf("m" to (e.message ?: "Render failed").takeLast(400))) }
   }
@@ -332,7 +332,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     val done = effects(x, k, hold, total, shift, base2, dir) { args, seconds -> say("Clip $n: efek"); exec(cmd.take(3) + args, seconds) }
     if (preview) { done.copyTo(File(c.cacheDir, "preview.mp4"), true); dir.deleteRecursively(); return "" }
     val v = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, "clip_${System.currentTimeMillis()}.mp4")
-      put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/KlipKat") }
+      put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/KlipKat/output") }
     val uri = c.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)!!
     c.contentResolver.openOutputStream(uri)!!.use { o -> done.inputStream().use { it.copyTo(o) } }
     listOf("out.mp4", "fx.mp4", "final.mp4", "cut.mp4", "still.png").forEach { File(dir, it).delete() }
