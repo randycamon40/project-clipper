@@ -107,7 +107,9 @@ suspend fun streamUrl(c: Context, page: String): String {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
       IconButton({ mp?.let { if (playing) it.pause() else it.start(); playing = !playing } }) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play") }
+      Arrow("‹") { seek((at.toInt() - 100).coerceAtLeast(0)) }
       Slider(at.toFloat(), { seek(it.toInt()) }, Modifier.weight(1f), valueRange = 0f..len.toFloat())
+      Arrow("›") { seek((at.toInt() + 100).coerceAtMost(len.toInt())) }
       Text(" %d:%02d / %d:%02d".format(at / 60000, at / 1000 % 60, len / 60000, len / 1000 % 60), style = MaterialTheme.typography.labelSmall)
       IconButton({ if (close != null) close(at) else { mp?.pause(); playing = false; full = true } }) { Icon(if (close != null) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Layar penuh") }
     }

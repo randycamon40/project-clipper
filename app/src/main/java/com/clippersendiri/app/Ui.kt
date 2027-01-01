@@ -154,7 +154,9 @@ private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B
 }
 @Composable fun Knob(name: String, v: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
   Text(name, Modifier.width(96.dp), style = MaterialTheme.typography.labelLarge)
+  Arrow("‹") { set((v - (range.endInclusive - range.start) / 100).coerceIn(range)) }
   Slider(v, set, Modifier.weight(1f), valueRange = range, colors = sliderColors())
+  Arrow("›") { set((v + (range.endInclusive - range.start) / 100).coerceIn(range)) }
 }
 @Composable fun Guides(grid: Boolean, safe: Boolean) = Canvas(Modifier.fillMaxSize()) {
   if (safe) drawRect(Mint, Offset(size.width * .06f, size.height * .04f), Size(size.width * .88f, size.height * .92f),
@@ -191,4 +193,10 @@ private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B
     Text(state, color = Muted, style = MaterialTheme.typography.bodySmall)
     OutlinedButton(cancel) { Text("Cancel") }
   } }
+}
+
+/** Small step button at each end of a slider, for fine adjustment. */
+@Composable fun Arrow(glyph: String, step: () -> Unit) = androidx.compose.foundation.layout.Box(
+  Modifier.size(28.dp, 40.dp).clickable(onClickLabel = if (glyph == "‹") "Kurangi" else "Tambah") { step() }, contentAlignment = Alignment.Center) {
+  Text(glyph, style = MaterialTheme.typography.titleLarge)
 }

@@ -171,7 +171,9 @@ import kotlinx.coroutines.*
       }
       Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton({ toggle() }) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play") }
+        Arrow("‹") { seek((at.toInt() - 100).coerceAtLeast(0)) }
         Slider(at.toFloat(), { seek(it.toInt()) }, Modifier.weight(1f), valueRange = 0f..maxOf(1, length).toFloat())
+        Arrow("›") { seek((at.toInt() + 100).coerceAtMost(length.toInt())) }
         IconButton({ wide = false }) { Icon(Icons.Filled.FullscreenExit, "Tutup") }
       }
     }
@@ -232,7 +234,9 @@ import kotlinx.coroutines.*
   BgmPreview(p.fx, playing)
   Row(verticalAlignment = Alignment.CenterVertically) {
     FilledIconButton({ toggle() }) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play") }
+    Arrow("‹") { seek((at.toInt() - 100).coerceAtLeast(0)) }
     Slider(at.toFloat().coerceIn(0f, length.toFloat()), { seek(it.toInt()) }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0f..length.toFloat(), colors = sliderColors())
+    Arrow("›") { seek((at.toInt() + 100).coerceAtMost(length.toInt())) }
     Text("%d:%02d".format(at / 60000, at / 1000 % 60))
     ResultPreview(p, clip)
     if (uris != null) {
