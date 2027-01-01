@@ -86,27 +86,30 @@ suspend fun streamUrl(c: Context, page: String): String {
 }
 
 /** Video with pause, buffering spinner and a seek bar limited to from..to (ms); to = 0 means the whole video. */
-@Composable fun Player(uri: android.net.Uri, from: Int = 0, to: Int = 0) {
+@Composable fun Player(uri: android.net.Uri, from: Int = 0, to: Int = 0, startAt: Int = 0, close: ((Int) -> Unit)? = null) {
   var mp by remember(uri) { mutableStateOf<MediaPlayer?>(null) }
   var playing by remember { mutableStateOf(true) }
   var wait by remember { mutableStateOf(true) }
-  var at by remember { mutableStateOf(0) }
+  var at by remember { mutableStateOf(startAt) }
+  var full by remember { mutableStateOf(false) }
   var len by remember { mutableStateOf(1) }
   fun seek(ms: Int) { at = ms; mp?.seekTo((from + ms).toLong(), MediaPlayer.SEEK_CLOSEST) }
-  Column {
-    Box(Modifier.fillMaxWidth().height(220.dp), Alignment.Center) {
+  if (full) FullScreen({ full = false }) { Player(uri, from, to, at) { pos -> seek(pos); full = false } }
+  Column(if (close != null) Modifier.fillMaxSize() else Modifier) {
+    Box(if (close != null) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(220.dp), Alignment.Center) {
       AndroidView({ ctx -> VideoView(ctx).apply {
-        setOnPreparedListener { len = maxOf(1, (if (to > 0) to else it.duration) - from); mp = it; it.seekTo(from.toLong(), MediaPlayer.SEEK_CLOSEST); it.start() }
+        setOnPreparedListener { len = maxOf(1, (if (to > 0) to else it.duration) - from); mp = it; it.seekTo((from + at).toLong(), MediaPlayer.SEEK_CLOSEST); it.start() }
         setOnInfoListener { _, what, _ -> if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) wait = true
           if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END || what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) wait = false; true }
         setOnCompletionListener { it.seekTo(from.toLong(), MediaPlayer.SEEK_CLOSEST); it.start() }
-        setVideoURI(uri) } }, Modifier.fillMaxSize(), onRelease = { mp = null; it.stopPlayback() })
+        setVideoURI(uri) } }, if (close != null) Modifier else Modifier.fillMaxSize(), onRelease = { mp = null; it.stopPlayback() })
       if (wait) CircularProgressIndicator()
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
       IconButton({ mp?.let { if (playing) it.pause() else it.start(); playing = !playing } }) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play") }
       Slider(at.toFloat(), { seek(it.toInt()) }, Modifier.weight(1f), valueRange = 0f..len.toFloat())
       Text(" %d:%02d / %d:%02d".format(at / 60000, at / 1000 % 60, len / 60000, len / 1000 % 60), style = MaterialTheme.typography.labelSmall)
+      IconButton({ if (close != null) close(at) else { mp?.pause(); playing = false; full = true } }) { Icon(if (close != null) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Layar penuh") }
     }
   }
   LaunchedEffect(mp) { while (mp != null) { runCatching { val m = mp!!; at = (m.currentPosition - from).coerceIn(0, len); if (at >= len) seek(0) }; delay(200) } }
@@ -141,5 +144,38 @@ fun age(time: Long): String {
       Player(android.net.Uri.fromFile(File(c.cacheDir, "preview.mp4")))
       TextButton({ wanted = null }, Modifier.align(Alignment.End)) { Text("Tutup") }
     } }
+  }
+}
+
+@Composable fun FullScreen(close: () -> Unit, body: @Composable () -> Unit) =
+  androidx.compose.ui.window.Dialog(close, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+    Surface(Modifier.fillMaxSize()) { body() } }
+
+/** The person's own presets: everything in the Efek, Subs, Hook and Brand settings, under a name. */
+@Composable fun MyPresets(p: Project, set: (Project) -> Unit) {
+  val c = LocalContext.current
+  val prefs = remember { c.getSharedPreferences("presets", 0) }
+  var version by remember { mutableStateOf(0) }
+  var editing by remember { mutableStateOf<String?>(null) }
+  var name by remember { mutableStateOf("") }
+  val all = remember(version) { prefs.all.keys.sorted() }
+  fun save(n: String) { prefs.edit().putString(n, org.json.JSONObject().put("fx", p.fx.json()).put("style", p.style).put("subs", p.subs).put("cam", p.cam).toString()).apply(); version++ }
+  Text("Preset saya")
+  all.forEach { n -> Row(verticalAlignment = Alignment.CenterVertically) {
+    OutlinedButton({ val j = org.json.JSONObject(prefs.getString(n, "{}")!!)
+      set(p.copy(fx = fx(j.optJSONArray("fx")), style = j.optInt("style"), subs = j.optBoolean("subs", true), cam = j.optBoolean("cam"))) }, Modifier.weight(1f)) { Text(n) }
+    IconButton({ save(n) }) { Icon(Icons.Filled.Save, "Timpa dengan setelan sekarang") }
+    IconButton({ editing = n; name = n }) { Icon(Icons.Filled.Edit, "Ganti nama") }
+    IconButton({ prefs.edit().remove(n).apply(); version++ }) { Icon(Icons.Filled.Delete, "Hapus") }
+  } }
+  Button({ editing = ""; name = "Preset ${all.size + 1}" }) { Text("Simpan setelan sekarang") }
+  editing?.let { old ->
+    val taken = name.trim() != old && name.trim() in all
+    androidx.compose.material3.AlertDialog({ editing = null }, { TextButton({
+        val n = name.trim()
+        if (old.isEmpty()) save(n) else if (n != old) { prefs.edit().putString(n, prefs.getString(old, "{}")).remove(old).apply(); version++ }
+        editing = null }, enabled = name.isNotBlank() && !taken) { Text("Simpan") } },
+      dismissButton = { TextButton({ editing = null }) { Text("Batal") } }, title = { Text("Nama preset") },
+      text = { Column { OutlinedTextField(name, { name = it }, singleLine = true); if (taken) Text("Nama sudah dipakai") } })
   }
 }

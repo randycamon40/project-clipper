@@ -157,6 +157,30 @@ import kotlinx.coroutines.*
     }
   }
   fun seek(ms: Int) { at = ms.coerceIn(0, length); if (ready) player.seekTo((start + at).toLong(), MediaPlayer.SEEK_CLOSEST) }
+  var wide by remember { mutableStateOf(false) }
+  TextButton({ wide = true }) { Icon(Icons.Filled.Fullscreen, null); Text("Layar penuh") }
+  if (wide) FullScreen({ wide = false }) {
+    val screen = LocalConfiguration.current
+    val fh = minOf(screen.screenHeightDp - 140f, screen.screenWidthDp.toFloat() * oh / ow); val fw = fh * ow / oh
+    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+      Box(Modifier.size(fw.dp, fh.dp)) {
+        Canvas(Modifier.fillMaxSize()) {
+          val th = if (p.cam) size.height else size.height * p.ratio
+          fun draw(pn: Panel, y: Float, h: Float) {
+            val r = crop(still.width, still.height, size.width / h, pn)
+            scale(if (pn.flip) -1f else 1f, 1f, Offset(size.width / 2, y + h / 2)) { drawImage(img, IntOffset(r[0], r[1]), IntSize(r[2], r[3]), IntOffset(0, y.toInt()), IntSize(size.width.toInt(), h.toInt())) }
+          }
+          draw(p.top, 0f, th); if (!p.cam) draw(p.bot, th, size.height - th)
+        }
+        Overlay(p, clip, clip.s + at / 1000.0, at < 3000, fw, fh) {}
+      }
+      Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton({ toggle() }) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play") }
+        Slider(at.toFloat(), { seek(it.toInt()) }, Modifier.weight(1f), valueRange = 0f..maxOf(1, length).toFloat())
+        IconButton({ wide = false }) { Icon(Icons.Filled.FullscreenExit, "Tutup") }
+      }
+    }
+  }
   Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     Box(Modifier.size(pw.dp, ph.dp)) {
       if (p.cam) Pane(true, ph) else Column { Pane(true, ph * p.ratio); Pane(false, ph * (1 - p.ratio)) }
@@ -292,6 +316,7 @@ import kotlinx.coroutines.*
           set(now.copy(fx = now.fx.copy(bgm = 5, bgmFile = f.path)))
         } }
       Text("Preset gaya"); Chips(presetNames.mapIndexed { i, s -> s to i }, -1) { set(preset(now, it)) }
+      MyPresets(now, set)
       Toggle("Auto tracking wajah (Full screen)", x.track && p.cam) { on ->
         set(now.copy(cam = on || now.cam, top = if (on && now.top == Panel(3f, 1f, 1f)) Panel() else now.top, fx = now.fx.copy(track = on))) }
       Toggle("Potong otomatis bagian hening", x.cut) { fx(x.copy(cut = it)) }
