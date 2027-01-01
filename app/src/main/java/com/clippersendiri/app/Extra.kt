@@ -133,11 +133,11 @@ fun age(time: Long): String {
   var wanted by remember { mutableStateOf<java.util.UUID?>(null) }
   val info = works.firstOrNull { it.id == wanted }
   val busy = wanted != null && info?.state?.isFinished != true
-  OutlinedButton({
+  IconButton({
     File(c.filesDir, "preview.json").writeText(p.copy(clips = listOf(k.copy(on = true))).json())
     val work = OneTimeWorkRequestBuilder<RenderWorker>().setInputData(workDataOf("preview" to true)).build()
     wanted = work.id; wm.enqueueUniqueWork("preview", ExistingWorkPolicy.REPLACE, work)
-  }, Modifier.fillMaxWidth(), enabled = !busy) { Text(if (busy) info?.progress?.getString("m") ?: "Menyiapkan pratinjau…" else "Pratinjau hasil (dengan semua efek)") }
+  }, enabled = !busy) { if (busy) CircularProgressIndicator(Modifier.size(22.dp)) else Icon(Icons.Filled.Movie, "Pratinjau hasil (dengan semua efek)") }
   if (info?.state == WorkInfo.State.FAILED) Text(info?.outputData?.getString("m") ?: "Pratinjau gagal")
   if (info?.state == WorkInfo.State.SUCCEEDED) androidx.compose.ui.window.Dialog({ wanted = null }) {
     Card { Column(Modifier.padding(10.dp)) {

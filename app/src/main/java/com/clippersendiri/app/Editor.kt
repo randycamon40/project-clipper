@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -119,17 +120,11 @@ import kotlinx.coroutines.*
       dismissButton = { TextButton({ wm.cancelUniqueWork("render"); YoutubeDL.getInstance().destroyProcessById("dl") }) { Text("Cancel render") } },
       title = { Text("Rendering clips") }, text = status)
     else Card(onClick = { info = true }, modifier = Modifier.fillMaxWidth()) { Box(Modifier.padding(12.dp)) { status() } }
-  } else job?.let { j ->
-    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-      val uris = j.outputData.getStringArray("uris")
-      Text(if (uris != null) "Saved ✓" else j.outputData.getString("m") ?: "")
-      uris?.forEachIndexed { i, u -> TextButton({
-        c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, Uri.parse(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share"))
-      }) { Text("Share ${i + 1}") } }
-    }
   }
+  val uris = if (running) null else job?.outputData?.getStringArray("uris")
+  if (!running && uris == null) job?.outputData?.getString("m")?.let { Text(it) }
   val ow = p.fx.w; val oh = p.fx.h
-  val ph = minOf(if (big) 420f else 290f, 230f * oh / ow); val pw = ph * ow / oh
+  val ph = minOf(if (big) 420f else 260f, 230f * oh / ow); val pw = ph * ow / oh
   @Composable fun Pane(isTop: Boolean, h: Float) {
     val pn = if (isTop) p.top else p.bot
     Canvas(Modifier.size(pw.dp, h.dp)
@@ -158,7 +153,6 @@ import kotlinx.coroutines.*
   }
   fun seek(ms: Int) { at = ms.coerceIn(0, length); if (ready) player.seekTo((start + at).toLong(), MediaPlayer.SEEK_CLOSEST) }
   var wide by remember { mutableStateOf(false) }
-  TextButton({ wide = true }) { Icon(Icons.Filled.Fullscreen, null); Text("Layar penuh") }
   if (wide) FullScreen({ wide = false }) {
     val screen = LocalConfiguration.current
     val fh = minOf(screen.screenHeightDp - 140f, screen.screenWidthDp.toFloat() * oh / ow); val fw = fh * ow / oh
@@ -182,13 +176,18 @@ import kotlinx.coroutines.*
     }
   }
   Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    Box(Modifier.size(pw.dp, ph.dp)) {
+    val live2 = rememberFxLook(p.fx, clip, at / 1000f, length / 1000f, playing)
+    Box(Modifier.size(pw.dp, ph.dp).clipToBounds()) {
+     Box(Modifier.fillMaxSize().graphicsLayer { scaleX = live2.scale; scaleY = live2.scale; rotationZ = live2.turn; translationX = live2.dx * size.width }) {
       if (p.cam) Pane(true, ph) else Column { Pane(true, ph * p.ratio); Pane(false, ph * (1 - p.ratio)) }
       Guides(grid, safe)
       if (!p.cam) Box(Modifier.offset(y = (ph * p.ratio - 14).dp).size(pw.dp, 28.dp).pointerInput(Unit) {
         detectVerticalDragGestures { _, dy -> if (!locked) set(now.copy(ratio = (now.ratio + dy / with(d) { ph.dp.toPx() }).coerceIn(.2f, .7f))) }
       }) { Tag("═ ${(p.ratio * 100).toInt()}", Modifier.align(Alignment.CenterStart)) }
       Overlay(p, clip, clip.s + at / 1000.0, at < 3000 || tab == 3, pw, ph, ::fx)
+     }
+     if (live2.veil > 0f) Box(Modifier.fillMaxSize().background(live2.color.copy(alpha = live2.veil)))
+     IconButton({ wide = true }, Modifier.align(Alignment.TopEnd)) { Icon(Icons.Filled.Fullscreen, "Layar penuh", tint = Color.White) }
     }
     Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
   Box(Modifier.fillMaxWidth().aspectRatio(still.width.toFloat() / still.height)) {
@@ -222,37 +221,42 @@ import kotlinx.coroutines.*
     }
   }
 
-      Text("Source", style = MaterialTheme.typography.labelMedium)
-      TextButton({ big = !big }) { Text(if (big) "Smaller preview" else "Bigger preview") }
+      Text("Sumber ${hms(clip.s)} – ${hms(clip.e)}", style = MaterialTheme.typography.labelMedium)
+      TextButton({ big = !big }) { Text(if (big) "Perkecil preview" else "Perbesar preview") }
       if (list.size > 1) Column(Modifier.verticalScroll(rememberScrollState())) {
         list.indices.forEach { i -> FilterChip(i == sel, { sel = i }, { Text("Clip ${i + 1}") }) } }
     }
   }
-  Text("Sumber ${hms(clip.s)} – ${hms(clip.e)}", style = MaterialTheme.typography.labelMedium)
-  ResultPreview(p, clip)
+  BgmPreview(p.fx, playing)
   Row(verticalAlignment = Alignment.CenterVertically) {
     FilledIconButton({ toggle() }) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play") }
     Slider(at.toFloat().coerceIn(0f, length.toFloat()), { seek(it.toInt()) }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0f..length.toFloat(), colors = sliderColors())
     Text("%d:%02d".format(at / 60000, at / 1000 % 60))
+    ResultPreview(p, clip)
+    if (uris != null) {
+      var menu by remember { mutableStateOf(false) }
+      fun share(u: String) = c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, Uri.parse(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share"))
+      Box {
+        IconButton({ if (uris.size == 1) share(uris[0]) else menu = true }) { Icon(Icons.Filled.Share, "Share") }
+        DropdownMenu(menu, { menu = false }) { uris.forEachIndexed { i, u -> DropdownMenuItem({ Text("Share ${i + 1}") }, { menu = false; share(u) }) } }
+      }
+    }
   }
   Seg(listOf("Crop", "Layout", "Subs", "Hook", "Brand", "Efek"), tab) { tab = it; part = 0 }
-  val parts = when (tab) { 0 -> listOf("Position", "Zoom"); 2 -> listOf("Style", "Text", "Place"); 3 -> listOf("Text", "Voice", "Place"); else -> emptyList() }
+  val parts = when (tab) { 2 -> listOf("Style", "Text", "Place"); 3 -> listOf("Text", "Voice", "Place"); else -> emptyList() }
   if (parts.isNotEmpty()) Seg(parts, part) { part = it }
   Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(key(tab, part) { rememberScrollState() }), Arrangement.spacedBy(8.dp)) {
     if (tab == 0) {
-      if (!p.cam) Chips(listOf("Facecam" to true, "Gameplay" to false), top) { top = it }
-      if (part == 0) {
+      if (!p.cam) Text("Ketuk preview untuk pilih facecam / gameplay", style = MaterialTheme.typography.labelMedium)
         Chips(listOf("Bottom-right" to (1f to 1f), "Bottom-left" to (0f to 1f), "Top-right" to (1f to 0f), "Top-left" to (0f to 0f), "Center" to (.5f to .5f)), cur.x to cur.y) {
           put(active, cur.copy(z = if (it.first == .5f) 1f else 3f, x = it.first, y = it.second)) }
         Knob("Left / right", cur.x, 0f..1f) { put(active, cur.copy(x = it)) }
         Knob("Up / down", cur.y, 0f..1f) { put(active, cur.copy(y = it)) }
-      } else {
         Knob("Zoom %.1f×".format(cur.z), cur.z, 1f..8f) { put(active, cur.copy(z = it)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton({ put(active, cur.copy(flip = !cur.flip)) }) { Text("Flip") }
           OutlinedButton({ put(active, Panel()) }) { Text("Reset") }
         }
-      }
     } else if (tab == 1) {
       Text("Output size")
       Chips(listOf("9:16" to 0, "4:5" to 1, "1:1" to 2, "16:9" to 3), x.aspect) { fx(x.copy(aspect = it)) }
@@ -387,3 +391,34 @@ import kotlinx.coroutines.*
 }
 
 @Composable fun sliderColors() = SliderDefaults.colors(inactiveTrackColor = Color(0xFF4A4A4A))
+
+class FxLook(val scale: Float = 1f, val turn: Float = 0f, val dx: Float = 0f, val veil: Float = 0f, val color: Color = Color.Black)
+
+/** Light imitation of the render's transitions and jedag jedug; only while playing. */
+@Composable fun rememberFxLook(x: Fx, k: Clip, t: Float, total: Float, playing: Boolean): FxLook {
+  var now by remember { mutableStateOf(t) }
+  val latest by rememberUpdatedState(t)
+  val moving = playing && (x.trans > 0 || x.intro || x.outro)
+  LaunchedEffect(moving, t) { if (moving) { val base = withFrameMillis { it }; while (true) withFrameMillis { now = latest + minOf(it - base, 100L) / 1000f } } }
+  if (!moving) return FxLook()
+  val trans = if (x.trans == 1) listOf(2, 3, 4, 2)[mood(k)] else x.trans
+  val td = x.transDur
+  val head = (1f - now / td).coerceIn(0f, 1f)
+  val tail = (1f - (total - now) / td).coerceIn(0f, 1f)
+  val edge = maxOf(head, tail)
+  val beat = if ((x.intro && now < 2f) || (x.outro && now > total - 2f)) 0.18f * kotlin.math.exp(-10f * (now % 0.46875f)) else 0f
+  return FxLook(
+    scale = 1f + beat + when (trans) { 4 -> 0.3f * head; 11 -> 0.3f * tail; 9 -> 0.1f; else -> 0f },
+    turn = if (trans == 10) head * td * 34f else 0f,
+    dx = when (trans) { 8 -> head; 9 -> if (edge > 0f) 0.045f * kotlin.math.sin(now * 80f) else 0f; else -> 0f },
+    veil = if (trans == 2 || trans == 3) edge else 0f,
+    color = if (trans == 3) Color.White else Color.Black)
+}
+
+/** Plays the person's own backsound along with the preview. */
+@Composable fun BgmPreview(x: Fx, playing: Boolean) {
+  if (x.bgm != 5 || x.bgmFile.isEmpty()) return
+  val mp = remember(x.bgmFile) { runCatching { MediaPlayer().apply { setDataSource(x.bgmFile); isLooping = true; prepare() } }.getOrNull() }
+  DisposableEffect(mp) { onDispose { mp?.release() } }
+  LaunchedEffect(mp, playing, x.vol) { mp?.setVolume(x.vol, x.vol); if (playing) mp?.start() else if (mp?.isPlaying == true) mp.pause() }
+}
