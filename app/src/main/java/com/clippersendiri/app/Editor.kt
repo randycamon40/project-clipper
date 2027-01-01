@@ -138,7 +138,7 @@ import kotlinx.coroutines.*
         put(isTop, o.copy(z = z, x = (o.x - dx / maxOf(1, still.width - r[2])).coerceIn(0f, 1f), y = (o.y - dy / maxOf(1, still.height - r[3])).coerceIn(0f, 1f)))
       } }) {
       val r = crop(still.width, still.height, size.width / size.height, pn)
-      scale(if (pn.flip) -1f else 1f, 1f) { drawImage(img, IntOffset(r[0], r[1]), IntSize(r[2], r[3]), dstSize = IntSize(size.width.toInt(), size.height.toInt())) }
+      scale(if (pn.flip) -1f else 1f, 1f) { drawImage(img, IntOffset(r[0], r[1]), IntSize(r[2], r[3]), dstSize = IntSize(size.width.toInt(), size.height.toInt()), colorFilter = previewTint) }
       if (!p.cam && isTop == top) drawRect(Color(0xFFE60023), style = Stroke(3.dp.toPx()))
     }
   }
@@ -162,11 +162,12 @@ import kotlinx.coroutines.*
           val th = if (p.cam) size.height else size.height * p.ratio
           fun draw(pn: Panel, y: Float, h: Float) {
             val r = crop(still.width, still.height, size.width / h, pn)
-            scale(if (pn.flip) -1f else 1f, 1f, Offset(size.width / 2, y + h / 2)) { drawImage(img, IntOffset(r[0], r[1]), IntSize(r[2], r[3]), IntOffset(0, y.toInt()), IntSize(size.width.toInt(), h.toInt())) }
+            scale(if (pn.flip) -1f else 1f, 1f, Offset(size.width / 2, y + h / 2)) { drawImage(img, IntOffset(r[0], r[1]), IntSize(r[2], r[3]), IntOffset(0, y.toInt()), IntSize(size.width.toInt(), h.toInt()), colorFilter = previewTint) }
           }
           draw(momentPanel(p.fx, clip.s + at / 1000f, true) ?: p.top, 0f, th)
           if (!p.cam) draw(momentPanel(p.fx, clip.s + at / 1000f, false) ?: p.bot, th, size.height - th)
         }
+        EffectPreview(p.fx, clip.s + at / 1000f)
         BorderPreview(p.fx, if (p.cam) null else p.ratio)
         Overlay(p, clip, clip.s + at / 1000.0, at < 3000, fw, fh) {}
       }
@@ -188,6 +189,7 @@ import kotlinx.coroutines.*
       if (!p.cam) Box(Modifier.offset(y = (ph * p.ratio - 14).dp).size(pw.dp, 28.dp).pointerInput(Unit) {
         detectVerticalDragGestures { _, dy -> if (!locked) set(now.copy(ratio = (now.ratio + dy / with(d) { ph.dp.toPx() }).coerceIn(.2f, .7f))) }
       }) { Tag("═ ${(p.ratio * 100).toInt()}", Modifier.align(Alignment.CenterStart)) }
+      EffectPreview(p.fx, clip.s + at / 1000f)
       BorderPreview(p.fx, if (p.cam) null else p.ratio)
       Overlay(p, clip, clip.s + at / 1000.0, at < 3000 || tab == 3, pw, ph, ::fx)
      }
