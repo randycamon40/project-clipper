@@ -225,6 +225,8 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       val p = project(File(c.filesDir, if (preview) "preview.json" else "job.json").readText())
       val list = p.clips.filter { it.on }
       val uris = list.mapIndexed { i, k -> render(p, if (p.subs && !p.local && k.lines.isEmpty()) k.copy(lines = Engine.lines(c, p, k)) else k, "${i + 1}/${list.size}") }
+      // Remember which project made each video, for "Edit ulang" in History.
+      if (!preview) c.getSharedPreferences("origin", 0).edit().also { e -> uris.forEach { e.putString(it.toString(), p.url) } }.apply()
       if (!preview) finished(c, "Render selesai"); Result.success(workDataOf("m" to "Saved to Movies/KlipKat", "uris" to uris.toTypedArray()))
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) { Result.failure(workDataOf("m" to (e.message ?: "Render failed").takeLast(400))) }

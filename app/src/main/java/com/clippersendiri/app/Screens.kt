@@ -91,7 +91,7 @@ import java.io.File
   }
 }
 
-@Composable fun History() {
+@Composable fun History(reopen: (String, Project) -> Unit) {
   val c = LocalContext.current
   var version by remember { mutableStateOf(0) }
   var picked by remember { mutableStateOf(setOf<Uri>()) }
@@ -132,6 +132,11 @@ import java.io.File
     Row(Modifier.fillMaxWidth(), Arrangement.End) {
       IconButton({ play = if (play == uri) null else uri }) { Icon(if (play == uri) Icons.Filled.Close else Icons.Filled.PlayArrow, "Putar") }
       IconButton({ c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) }) { Icon(Icons.Filled.Share, "Bagikan") }
+      c.getSharedPreferences("origin", 0).getString(uri.toString(), null)?.let { src ->
+        val draft = c.getSharedPreferences("draft", 0).all.entries.filter { it.key.toLongOrNull() != null }
+          .firstNotNullOfOrNull { e -> runCatching { e.key to project(e.value as String) }.getOrNull()?.takeIf { it.second.url == src } }
+        if (draft != null) IconButton({ reopen(draft.first, draft.second) }) { Icon(Icons.Filled.Edit, "Edit ulang") }
+      }
       IconButton({ upload = name to uri }) { Icon(Icons.Filled.AutoAwesome, "Siap Upload") }
       IconButton({ rename = name to uri }) { Icon(Icons.Filled.Edit, "Ganti nama") }
       IconButton({ delete = setOf(uri) }) { Icon(Icons.Filled.Delete, "Hapus") }

@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
     if (tab == 4) Radar { tab = 0; open(it) }
     else if (tab == 1) Drafts(store, { k, d -> id = k; p = d; tab = 0; screen = if (d.clips.isEmpty()) 1 else 2 }) { k ->
       if (k == id) { val t = store.getString(k, null); p = if (t == null) Project() else project(t); if (t == null) { store.edit().remove("p").remove("id").apply(); fresh() } } }
-    else if (tab == 2) History()
+    else if (tab == 2) History { k, d -> id = k; p = d; tab = 0; screen = if (d.clips.isEmpty()) 1 else 2 }
     else if (tab == 3) SettingsScreen()
     else when (screen) {
       0 -> Home(p, busy, { open(it) },
