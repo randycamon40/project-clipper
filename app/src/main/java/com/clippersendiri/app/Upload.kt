@@ -131,7 +131,7 @@ private fun aiImage(base: String, key: String, model: String, prompt: String): B
 
     Section("Caption & hashtag") {
       OutlinedTextField(caption, { caption = it }, Modifier.fillMaxWidth(), label = { Text("Dari AI atau ketik sendiri") }, minLines = 3)
-      fun copy() = (c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("caption", caption))
+      fun copy() = (c.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(ClipData.newPlainText("caption", caption))
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton({ copy(); note = "Caption disalin" }) { Text("Salin") }
         Button({ copy(); c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_TEXT, caption).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) }) { Text("Share video") }
