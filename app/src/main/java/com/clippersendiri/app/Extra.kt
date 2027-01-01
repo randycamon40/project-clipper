@@ -20,9 +20,11 @@ import java.io.File
 import androidx.compose.ui.platform.LocalContext
 
 object Look { var light by mutableStateOf(false) }
-/** label, font name for the render, Android family for the preview */
-val fonts = listOf(Triple("Tebal", "Roboto", "sans-serif"), Triple("Serif", "Noto Serif", "serif"), Triple("Tulisan", "Dancing Script", "cursive"),
-  Triple("Santai", "Coming Soon", "casual"), Triple("Kapital", "Carrois Gothic SC", "sans-serif-smallcaps"), Triple("Mono", "Cutive Mono", "serif-monospace"))
+/** label, family name for the render, file in assets/fonts */
+val fonts = listOf(Triple("Poppins", "Poppins", "Poppins-Bold.ttf"), Triple("Anton", "Anton", "Anton-Regular.ttf"), Triple("Komik", "Comic Relief", "ComicRelief-Bold.ttf"),
+  Triple("Serif", "DejaVu Serif", "DejaVuSerif-Bold.ttf"), Triple("Tulisan", "TeX Gyre Chorus", "texgyrechorus-mediumitalic.otf"), Triple("Mono", "DejaVu Sans Mono", "DejaVuSansMono-Bold.ttf"))
+fun fontDir(c: Context) = File(c.filesDir, "fonts").also { d -> d.mkdirs()
+  fonts.forEach { f -> val out = File(d, f.third); if (!out.exists()) c.assets.open("fonts/${f.third}").use { i -> out.outputStream().use { i.copyTo(it) } } } }
 fun percent(t: String) = Regex("(\\d+)%").find(t)?.groupValues?.get(1)?.toInt() ?: 0
 
 /** Sound notification, only when the app is not on screen. */
@@ -80,7 +82,7 @@ suspend fun streamUrl(c: Context, page: String): String {
     catch (e: CancellationException) { throw e } catch (e: Exception) { error = friendly(e.message ?: "Gagal memutar") } }
   if (error.isNotEmpty()) Text(error)
   else if (url.isEmpty()) Box(Modifier.fillMaxWidth().height(200.dp), Alignment.Center) { CircularProgressIndicator() }
-  else Player(android.net.Uri.parse(url), k.s * 1000, k.e * 1000)
+  else key(k.s, k.e) { Player(android.net.Uri.parse(url), k.s * 1000, k.e * 1000) }
 }
 
 /** Video with pause, buffering spinner and a seek bar limited to from..to (ms); to = 0 means the whole video. */

@@ -20,12 +20,15 @@ data class Clip(val s: Int, val e: Int, val hook: String, val score: Int, val on
 data class Line(val s: Double, val e: Double, val text: String, val at: List<Double>)
 data class Fx(val hookOn: Boolean = true, val freeze: Boolean = false, val tts: Boolean = false, val hookY: Float = .45f, val hookSize: Float = 100f,
   val subY: Float = .8f, val subSize: Float = 84f, val kar: Boolean = true, val off: Float = 0f, val wmImg: String = "", val wmText: String = "",
-  val wmX: Float = .78f, val wmY: Float = .07f, val wmSize: Float = .2f, val aspect: Int = 0, val font: Int = 0) {
+  val wmX: Float = .78f, val wmY: Float = .07f, val wmSize: Float = .2f, val aspect: Int = 0, val font: Int = 0,
+  val sfx: Int = 0, val trans: Int = 0, val bgm: Int = 0, val bgmFile: String = "", val vol: Float = .25f,
+  val intro: Boolean = false, val outro: Boolean = false, val still: Float = 0f, val track: Boolean = false, val cut: Boolean = false) {
   val w get() = if (aspect == 3) 1920 else 1080
   val h get() = listOf(1920, 1350, 1080, 1080)[aspect.coerceIn(0, 3)] }
-fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect, font))
+fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect, font, sfx, trans, bgm, bgmFile, vol, intro, outro, still, track, cut))
 fun fx(a: JSONArray?) = if (a == null) Fx() else a.run { fun f(i: Int) = getDouble(i).toFloat()
-  Fx(getBoolean(0), getBoolean(1), getBoolean(2), f(3), f(4), f(5), f(6), getBoolean(7), f(8), getString(9), getString(10), f(11), f(12), f(13), optInt(14), optInt(15)) }
+  Fx(getBoolean(0), getBoolean(1), getBoolean(2), f(3), f(4), f(5), f(6), getBoolean(7), f(8), getString(9), getString(10), f(11), f(12), f(13), optInt(14), optInt(15),
+  optInt(16), optInt(17), optInt(18), optString(19), optDouble(20, .25).toFloat(), optBoolean(21), optBoolean(22), optDouble(23, 0.0).toFloat(), optBoolean(24), optBoolean(25)) }
 data class Project(val url: String = "", val title: String = "", val thumb: String = "", val dur: Int = 0, val local: Boolean = false,
   val clips: List<Clip> = emptyList(), val ratio: Float = .45f, val top: Panel = Panel(3f, 1f, 1f), val bot: Panel = Panel(),
   val cam: Boolean = false, val q: Int = 1080, val subs: Boolean = true, val style: Int = 0, val full: Boolean = false, val fx: Fx = Fx()) { val whole get() = local || full }
@@ -220,7 +223,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       "Format: Name,Fontname,Fontsize,PrimaryColour,OutlineColour,Bold,BorderStyle,Outline,Alignment,MarginL,MarginR,MarginV\n" +
       "Style: C,${fonts[x.font].second},${x.subSize.toInt()},&H00FFFFFF,&H00000000,1,1,7,5,60,60,0\n" +
       "Style: H,${fonts[x.font].second},${x.hookSize.toInt()},&H0015CCFA,&H00000000,1,1,10,5,60,60,0\n" +
-      "Style: W,Roboto,44,&H40FFFFFF,&H80000000,1,1,3,5,20,20,0\n[Events]\nFormat: Layer,Start,End,Style,Text\n")
+      "Style: W,Poppins,44,&H40FFFFFF,&H80000000,1,1,3,5,20,20,0\n[Events]\nFormat: Layer,Start,End,Style,Text\n")
     fun add(a: Double, z: Double, style: String, text: String) { if (z > a) b.append("Dialogue: 0,${t(a)},${t(z)},$style,$text\n") }
     val total = hold + (k.e - k.s)
     if (x.hookOn && k.hook.isNotBlank()) add(0.0, show, "H", pos(.5f, x.hookY) + clean(k.hook))
@@ -254,7 +257,12 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     val hold = if (hooked && x.freeze) (if (talk != null) spoken + .3 else 3.0) else 0.0
     val image = x.wmImg.takeIf { it.isNotEmpty() && File(it).exists() }
     val th = (x.h * p.ratio / 2).toInt() * 2
-    var graph = if (p.cam) "[0:v]${part(p.top, x.h)}[m]"
+    val main = if (p.cam && x.track) {
+      val r = crop(f.width, f.height, x.w.toFloat() / x.h, p.top)
+      val follow = track(src, if (p.whole) k.s.toDouble() else 0.0, len, f.width, r[2], r[0]) { say("Clip $n: tracking wajah $it%") }
+      part(p.top, x.h).replace("crop=${r[2]}:${r[3]}:${r[0]}:${r[1]}", "crop=${r[2]}:${r[3]}:x='$follow':y=${r[1]}")
+    } else ""
+    var graph = if (p.cam) "[0:v]${if (x.track) main else part(p.top, x.h)}[m]"
       else "[0:v]split[a][b];[a]${part(p.top, th)}[t];[b]${part(p.bot, x.h - th)}[u];[t][u]vstack[m]"
     var last0 = "[m]"
     if (image != null) {
@@ -263,7 +271,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       last0 = "[w]"
     }
     val wait = if (hold > 0) "tpad=start_mode=clone:start_duration=$hold," else ""
-    graph += ";$last0${wait}subtitles=${ass(p, k, hold, if (hold > 0) hold else maxOf(3.0, spoken)).path}:fontsdir=/system/fonts[v]"
+    graph += ";$last0${wait}subtitles=${ass(p, k, hold, if (hold > 0) hold else maxOf(3.0, spoken)).path}:fontsdir=${fontDir(c).path}[v]"
     val same = "aresample=48000,aformat=channel_layouts=stereo"
     graph += if (sound) ";[0:a]loudnorm=I=-14:TP=-1.5,$same[ca]" else ";anullsrc=r=48000:cl=stereo,atrim=0:$len[ca]"
     graph += when {
@@ -282,20 +290,32 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-fpsmax", "60",
       "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", out.path)
     val base = File(c.noBackupFilesDir, "youtubedl-android/packages")
+    fun exec(cmd: List<String>, seconds: Double, each: (String) -> Unit = {}) {
     val proc = ProcessBuilder(cmd).redirectErrorStream(true)
       .apply { environment()["LD_LIBRARY_PATH"] = "$base/ffmpeg/usr/lib:$base/python/usr/lib" }.start()
     var last = ""
     try {
-      proc.inputStream.bufferedReader().forEachLine { line -> last = line
+      proc.inputStream.bufferedReader().forEachLine { line -> last = line; each(line)
         if (isStopped) proc.destroy()
-        Regex("time=([\\d:]+)").find(line)?.let { say("Clip $n: rendering ${(secs(it.groupValues[1]) * 100 / (len + hold)).toInt().coerceAtMost(100)}%") } }
+        Regex("time=([\\d:]+)").find(line)?.let { say("Clip $n: rendering ${(secs(it.groupValues[1]) * 100 / seconds).toInt().coerceAtMost(100)}%") } }
       check(proc.waitFor() == 0) { "FFmpeg: $last" }
     } finally { proc.destroy() }
+    }
+    exec(cmd, len + hold)
+    var total = len + hold
+    var shift: (Double) -> Double = { it }
+    var base2 = out
+    if (x.cut && sound) {
+      say("Clip $n: potong hening")
+      val (file, map) = tighten(out, c.cacheDir, total, hold) { args, seconds, each -> exec(cmd.take(3) + args, seconds, each) }
+      base2 = file; shift = map; total = map(total)
+    }
+    val done = effects(x, k, hold, total, shift, base2, c.cacheDir) { args, seconds -> say("Clip $n: efek"); exec(cmd.take(3) + args, seconds) }
     val v = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, "clip_${System.currentTimeMillis()}.mp4")
       put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/KlipKat") }
     val uri = c.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)!!
-    c.contentResolver.openOutputStream(uri)!!.use { o -> out.inputStream().use { it.copyTo(o) } }
-    out.delete()
+    c.contentResolver.openOutputStream(uri)!!.use { o -> done.inputStream().use { it.copyTo(o) } }
+    listOf("out.mp4", "fx.mp4", "final.mp4", "cut.mp4", "still.png").forEach { File(c.cacheDir, it).delete() }
     return uri.toString()
   }
 }

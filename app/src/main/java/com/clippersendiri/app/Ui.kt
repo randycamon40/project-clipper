@@ -101,6 +101,10 @@ private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B
     OutlinedButton(again) { Text("Analyze again") }
   }
   Text("Review moments · $n selected", color = Muted, fontWeight = FontWeight.Bold)
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    OutlinedButton({ set(p.copy(clips = p.clips.map { it.copy(on = true) })) }, enabled = n < p.clips.size) { Text("Pilih semua") }
+    OutlinedButton({ set(p.copy(clips = p.clips.map { it.copy(on = false) })) }, enabled = n > 0) { Text("Hapus pilihan") }
+  }
   val total = maxOf(1, p.dur, p.clips.maxOfOrNull { it.e } ?: 1).toFloat()
   Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("0:00"); Text(hms(total.toInt())) }
   Canvas(Modifier.fillMaxWidth().height(36.dp).background(Surf, RoundedCornerShape(10.dp))) {

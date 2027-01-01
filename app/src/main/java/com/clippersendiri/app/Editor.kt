@@ -210,7 +210,7 @@ import kotlinx.coroutines.*
     Slider(at.toFloat().coerceIn(0f, length.toFloat()), { seek(it.toInt()) }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = 0f..length.toFloat(), colors = sliderColors())
     Text("%d:%02d".format(at / 60000, at / 1000 % 60))
   }
-  Seg(listOf("Crop", "Layout", "Subs", "Hook", "Brand"), tab) { tab = it; part = 0 }
+  Seg(listOf("Crop", "Layout", "Subs", "Hook", "Brand", "Efek"), tab) { tab = it; part = 0 }
   val parts = when (tab) { 0 -> listOf("Position", "Zoom"); 2 -> listOf("Style", "Text", "Place"); 3 -> listOf("Text", "Voice", "Place"); else -> emptyList() }
   if (parts.isNotEmpty()) Seg(parts, part) { part = it }
   Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(key(tab, part) { rememberScrollState() }), Arrangement.spacedBy(8.dp)) {
@@ -283,6 +283,31 @@ import kotlinx.coroutines.*
         Knob("Size", x.hookSize, 60f..160f) { fx(x.copy(hookSize = it)) }
         Knob("Height", x.hookY, .05f..(.95f)) { fx(x.copy(hookY = it)) }
       }
+    } else if (tab == 5) {
+      val music = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
+        if (u != null) runCatching {
+          val f = java.io.File(c.filesDir, "bgm_${System.currentTimeMillis()}")
+          c.contentResolver.openInputStream(u)!!.use { i -> f.outputStream().use { i.copyTo(it) } }
+          set(now.copy(fx = now.fx.copy(bgm = 5, bgmFile = f.path)))
+        } }
+      Text("Preset gaya"); Chips(presetNames.mapIndexed { i, s -> s to i }, -1) { set(preset(now, it)) }
+      Toggle("Auto tracking wajah (Full screen)", x.track && p.cam) { on ->
+        set(now.copy(cam = on || now.cam, top = if (on && now.top == Panel(3f, 1f, 1f)) Panel() else now.top, fx = now.fx.copy(track = on))) }
+      Toggle("Potong otomatis bagian hening", x.cut) { fx(x.copy(cut = it)) }
+      Text("Opsional. Terdengar di hasil render. Suasana terdeteksi: " + listOf("santai", "semangat", "dramatis", "lucu")[mood(clip)])
+      Text("Sound effect"); Chips(sfxNames.mapIndexed { i, s -> s to i }, x.sfx) { fx(x.copy(sfx = it)) }
+      Text("Transisi awal & akhir"); Chips(transNames.mapIndexed { i, s -> s to i }, x.trans) { fx(x.copy(trans = it)) }
+      Text("Backsound"); Chips(bgmNames.mapIndexed { i, s -> s to i }, x.bgm) { if (it == 5) music.launch("audio/*") else fx(x.copy(bgm = it)) }
+      if (x.bgm > 0) Knob("Volume backsound", x.vol, .05f..1f) { fx(x.copy(vol = it)) }
+      Toggle("Jedag jedug di awal", x.intro) { fx(x.copy(intro = it)) }
+      Toggle("Jedag jedug di akhir", x.outro) { fx(x.copy(outro = it)) }
+      if (x.intro || x.outro) {
+        Knob("Pilih gambar", x.still, 0f..1f) { fx(x.copy(still = it)) }
+        val shot by produceState<android.graphics.Bitmap?>(null, path, start, x.still) { value = withContext(Dispatchers.IO) { runCatching {
+          val m = MediaMetadataRetriever().apply { setDataSource(path) }
+          m.getFrameAtTime((start + (x.still * (clip.e - clip.s) * 1000).toLong()) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST).also { m.release() } }.getOrNull() } }
+        shot?.let { androidx.compose.foundation.Image(it.asImageBitmap(), null, Modifier.height(140.dp)) }
+      }
     } else {
       val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
         if (u != null) runCatching {
@@ -317,7 +342,7 @@ import kotlinx.coroutines.*
       layout(0, 0) { q.place((px * w - q.width / 2).toInt(), (py * h - q.height / 2).toInt()) } }
     .pointerInput(pw, ph) { detectDragGestures { change, drag -> change.consume(); move(drag.x / w, drag.y / h) } }.padding(10.dp)
   fun snap(v: Float) = v.coerceIn(.04f, .96f)
-  val look = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.create(fonts[x.font].third, 0)), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, shadow = Shadow(Color.Black, blurRadius = 8f))
+  val look = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.createFromAsset(LocalContext.current.assets, "fonts/" + fonts[x.font].third)), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, shadow = Shadow(Color.Black, blurRadius = 8f))
   if (hook && x.hookOn && k.hook.isNotBlank()) Text(k.hook, at(.5f, x.hookY) { _, dy -> send(now.copy(hookY = snap(now.hookY + dy))) },
     color = Color(0xFFFACC15), fontSize = size(x.hookSize), lineHeight = size(x.hookSize * 1.15f), style = look)
   val line = k.lines.lastOrNull { time - x.off >= it.s && time - x.off < it.e }
