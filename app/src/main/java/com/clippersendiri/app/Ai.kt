@@ -38,7 +38,7 @@ private fun call(c: Context, path: String, body: String? = null): String {
 fun findMoments(c: Context, p: Project, ask: String): List<Clip> {
   val model = secure(c).let { it.getString("model_" + it.getString("provider", "Groq"), "")!! }
   val subs = Engine.lines(c, p, Clip(0, if (p.dur > 0) p.dur else 86400, "", 0))
-  check(subs.isNotEmpty()) { "This video has no captions. Use AI Yourself." }
+  check(subs.isNotEmpty()) { Engine.captionError?.let { friendly(it) } ?: "This video has no captions. Use AI Yourself." }
   val chunks = mutableListOf(StringBuilder())
   subs.chunked(3).forEach { g ->
     if (chunks.last().length > 12000) chunks.add(StringBuilder())
@@ -74,6 +74,7 @@ fun findMoments(c: Context, p: Project, ask: String): List<Clip> {
     OutlinedButton({ info = "Memperbarui…"; scope.launch { info = try { "yt-dlp " + withContext(Dispatchers.IO) { Engine.update(c) } } catch (e: Exception) { friendly(e.message ?: "Gagal") } } }) { Text("Update yt-dlp") }
     if (info.isNotEmpty()) Text(info)
   }
+  Section("Cookies YouTube") { CookieSettings() }
   Text("AI providers", style = MaterialTheme.typography.titleLarge)
   Chips(providers.map { it.first to it.first }, name) { name = it; s.edit().putString("provider", it).apply() }
   if (name == "Custom") OutlinedTextField(base, { base = it }, Modifier.fillMaxWidth(), label = { Text("Base URL (https)") }, singleLine = true)
@@ -101,4 +102,21 @@ fun aiText(c: Context, prompt: String): String {
   val model = secure(c).let { it.getString("model_" + it.getString("provider", "Groq"), "")!! }
   val body = JSONObject().put("model", model).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
   return JSONObject(call(c, "/chat/completions", body.toString())).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+}
+
+@Composable fun CookieSettings() {
+  val c = LocalContext.current
+  var on by remember { mutableStateOf(cookieFile(c).exists()) }
+  var note by remember { mutableStateOf("") }
+  val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
+    if (u != null) runCatching {
+      val t = c.contentResolver.openInputStream(u)!!.bufferedReader().use { it.readText() }
+      check("youtube.com" in t && "\t" in t) { "Bukan file cookies.txt YouTube" }
+      cookieFile(c).writeText(t); on = true; note = "Cookies tersimpan"
+    }.onFailure { note = it.message ?: "Gagal membaca file" }
+  }
+  Text("Pakai akun cadangan. File ini setara kunci login, jangan dibagikan.")
+  OutlinedButton({ pick.launch("*/*") }) { Text(if (on) "Ganti cookies.txt" else "Import cookies.txt") }
+  if (on) OutlinedButton({ cookieFile(c).delete(); on = false; note = "Cookies dihapus" }) { Text("Hapus cookies") }
+  if (note.isNotEmpty()) Text(note)
 }

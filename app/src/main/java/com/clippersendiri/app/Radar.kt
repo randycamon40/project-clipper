@@ -36,7 +36,7 @@ private fun addChannel(c: Context, input: String) {
     t.startsWith("UC") && t.length == 24 -> "https://www.youtube.com/channel/$t"
     else -> "https://www.youtube.com/@${t.removePrefix("@")}"
   }
-  val j = JSONObject(YoutubeDL.getInstance().execute(YoutubeDLRequest("$base/videos")
+  val j = JSONObject(YoutubeDL.getInstance().execute(ytReq(c, "$base/videos")
     .addOption("--flat-playlist").addOption("--playlist-end", 1).addOption("--dump-single-json")).out)
   val id = j.getString("channel_id")
   val pics = j.optJSONArray("thumbnails") ?: JSONArray()
@@ -49,7 +49,7 @@ private fun scan(c: Context, channel: String) {
   Engine.init(c)
   val now = System.currentTimeMillis() / 1000
   val out = try {
-    YoutubeDL.getInstance().execute(YoutubeDLRequest("https://www.youtube.com/channel/$channel/videos")
+    YoutubeDL.getInstance().execute(ytReq(c, "https://www.youtube.com/channel/$channel/videos")
       .addOption("--dump-json").addOption("--skip-download").addOption("--ignore-errors").addOption("--lazy-playlist")
       .addOption("--playlist-end", 40).addOption("--break-match-filters", "timestamp>=?${now - 14 * 86400}")).out
   } catch (e: YoutubeDLException) {

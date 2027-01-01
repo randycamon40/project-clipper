@@ -93,7 +93,7 @@ object Engine {
     // Try yt-dlp's default first, then other YouTube clients.
     for (client in listOf(null, "web_safari", "android_vr", "tv", "mweb")) {
       try {
-        val r = YoutubeDLRequest(url)
+        val r = ytReq(c, url)
         if (client != null) r.addOption("--extractor-args", "youtube:player_client=$client")
         val i = YoutubeDL.getInstance().getInfo(r)
         return Project(url, i.title ?: "Video", i.thumbnail ?: "", i.duration)
@@ -101,7 +101,7 @@ object Engine {
     }
     throw last!! }
   fun search(c: Context, q: String): List<Found> { init(c)
-    val out = YoutubeDL.getInstance().execute(YoutubeDLRequest("ytsearch8:$q").addOption("--flat-playlist").addOption("--dump-json").addOption("--extractor-args", "youtubetab:approximate_date")).out
+    val out = YoutubeDL.getInstance().execute(ytReq(c, "ytsearch8:$q").addOption("--flat-playlist").addOption("--dump-json").addOption("--extractor-args", "youtubetab:approximate_date")).out
     return out.lines().filter { it.startsWith("{") }.map { val j = JSONObject(it); val id = j.getString("id")
       Found("https://youtu.be/$id", j.optString("title"), "${j.optString("channel")} · ${hms(j.optDouble("duration", 0.0).toInt())} · ${j.optLong("view_count")} views${age(j.optLong("timestamp")).let { if (it.isEmpty()) "" else " · $it" }}", "https://i.ytimg.com/vi/$id/mqdefault.jpg") }
   }
@@ -113,7 +113,7 @@ object Engine {
     c.cacheDir.listFiles()?.filter { it.name.startsWith("tmp_") }?.forEach { it.delete() }
     val f = File(c.cacheDir, "tmp_" + done.name)
     fun get(client: String?) {
-      val r = YoutubeDLRequest(p.url).addOption("-f", "bv*[height<=${p.q}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=${p.q}]+ba/b[height<=${p.q}]/b")
+      val r = ytReq(c, p.url).addOption("-f", "bv*[height<=${p.q}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=${p.q}]+ba/b[height<=${p.q}]/b")
         .addOption("--merge-output-format", "mp4").addOption("--no-continue").addOption("--retries", "10").addOption("--fragment-retries", "10")
         .addOption("--downloader-args", "ffmpeg_i:-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5").addOption("-o", f.absolutePath)
       if (!p.full) r.addOption("--download-sections", "*${k.s}-${k.e}").addOption("--force-keyframes-at-cuts")
@@ -151,14 +151,16 @@ object Engine {
     x.release(); ok }.getOrDefault(false)
   /** Small progressive stream URL, nothing is saved. */
   fun stream(c: Context, url: String): String { init(c)
-    return YoutubeDL.getInstance().execute(YoutubeDLRequest(url).addOption("-f", "18/b[height<=360]/b[height<=480]/b").addOption("-g")).out.trim().lines().first() }
+    return YoutubeDL.getInstance().execute(ytReq(c, url).addOption("-f", "18/b[height<=360]/b[height<=480]/b").addOption("-g")).out.trim().lines().first() }
   /** Subtitle lines of one clip from YouTube captions (json3), with word timing. */
+  @Volatile var captionError: String? = null
   fun lines(c: Context, p: Project, k: Clip): List<Line> = runCatching {
     init(c)
     val d = File(c.cacheDir, "s${p.url.hashCode()}").apply { mkdirs() }
-    if (d.listFiles().isNullOrEmpty()) YoutubeDL.getInstance().execute(YoutubeDLRequest(p.url).addOption("--skip-download")
+    captionError = null
+    if (d.listFiles().isNullOrEmpty()) try { YoutubeDL.getInstance().execute(ytReq(c, p.url).addOption("--skip-download")
       .addOption("--write-subs").addOption("--write-auto-subs").addOption("--sub-langs", "id-orig,id,en-orig")
-      .addOption("--sub-format", "json3").addOption("-o", "${d.absolutePath}/s"))
+      .addOption("--sub-format", "json3").addOption("-o", "${d.absolutePath}/s")) } catch (e: Exception) { captionError = e.message; throw e }
     val f = d.listFiles()!!.minByOrNull { if (".id" in it.name) 0 else 1 }!!
     val ev = JSONObject(f.readText()).getJSONArray("events")
     val words = mutableListOf<Pair<Double, String>>()
@@ -334,4 +336,10 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     listOf("out.mp4", "fx.mp4", "final.mp4", "cut.mp4", "still.png").forEach { File(dir, it).delete() }
     return uri.toString()
   }
+}
+
+fun cookieFile(c: Context) = File(c.filesDir, "cookies.txt")
+/** Every yt-dlp request goes through here so imported cookies are always used. */
+fun ytReq(c: Context, url: String) = YoutubeDLRequest(url).also { r ->
+  cookieFile(c).let { if (it.exists()) r.addOption("--cookies", it.absolutePath) }
 }
