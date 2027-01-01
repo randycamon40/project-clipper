@@ -53,7 +53,7 @@ fun project(t: String): Project = JSONObject(t).run {
 fun secs(t: String) = t.replace(" ", "").trim(':').split(":").fold(0) { a, b -> a * 60 + (b.toIntOrNull() ?: 0) }
 fun friendly(m: String) = when {
   m.contains("403") || m.contains("ffmpeg exited") -> "YouTube blocked the section download (403)."
-  m.contains("sign in", true) -> "YouTube refused this video. Tap Update yt-dlp, try mobile data or another video."
+  m.contains("sign in", true) -> "YouTube refused this video. Tap Update yt-dlp, try mobile data or another video.\n\n" + (m.lines().lastOrNull { it.startsWith("ERROR") } ?: m).takeLast(300)
   m.contains("private", true) -> "This video is private."
   m.contains("resolve host", true) || m.contains("urlopen", true) -> "No internet connection."
   else -> (m.lines().lastOrNull { it.startsWith("ERROR") } ?: m).takeLast(200) }
@@ -88,8 +88,18 @@ object Engine {
   @Synchronized fun init(c: Context) { if (!ready) { YoutubeDL.getInstance().init(c); FFmpeg.getInstance().init(c); ready = true } }
   fun update(c: Context): String { init(c); YoutubeDL.getInstance().updateYoutubeDL(c, YoutubeDL.UpdateChannel.NIGHTLY); return YoutubeDL.getInstance().version(c) ?: "" }
   fun info(c: Context, url: String): Project = try { fetch(c, url) } catch (e: Exception) { runCatching { update(c) }; fetch(c, url) }
-  private fun fetch(c: Context, url: String): Project { init(c); val i = YoutubeDL.getInstance().getInfo(YoutubeDLRequest(url))
-    return Project(url, i.title ?: "Video", i.thumbnail ?: "", i.duration) }
+  private fun fetch(c: Context, url: String): Project { init(c)
+    var last: Exception? = null
+    // Try yt-dlp's default first, then other YouTube clients.
+    for (client in listOf(null, "web_safari", "android_vr", "tv", "mweb")) {
+      try {
+        val r = YoutubeDLRequest(url)
+        if (client != null) r.addOption("--extractor-args", "youtube:player_client=$client")
+        val i = YoutubeDL.getInstance().getInfo(r)
+        return Project(url, i.title ?: "Video", i.thumbnail ?: "", i.duration)
+      } catch (e: Exception) { last = e }
+    }
+    throw last!! }
   fun search(c: Context, q: String): List<Found> { init(c)
     val out = YoutubeDL.getInstance().execute(YoutubeDLRequest("ytsearch8:$q").addOption("--flat-playlist").addOption("--dump-json").addOption("--extractor-args", "youtubetab:approximate_date")).out
     return out.lines().filter { it.startsWith("{") }.map { val j = JSONObject(it); val id = j.getString("id")
