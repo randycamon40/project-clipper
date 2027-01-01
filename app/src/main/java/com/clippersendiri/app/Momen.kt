@@ -47,4 +47,5 @@ fun momentPanel(x: Fx, time: Float, top: Boolean): Panel? =
       Knob("Durasi", m.dur, .5f..15f) { put(m.copy(dur = it)) }
     }
   }
+  EffectSettings(x, clip, time, set)
 }

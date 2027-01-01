@@ -24,14 +24,14 @@ data class Fx(val hookOn: Boolean = true, val freeze: Boolean = false, val tts: 
   val sfx: Int = 0, val trans: Int = 0, val bgm: Int = 0, val bgmFile: String = "", val vol: Float = .25f,
   val intro: Boolean = false, val outro: Boolean = false, val still: Float = 0f, val track: Boolean = false, val cut: Boolean = false, val transDur: Float = .4f, val sfxLen: Float = 1f,
   val bOn: Boolean = false, val bStyle: Int = 0, val bW: Float = 14f, val bColor: Int = 0, val bWhere: Int = 0,
-  val moments: String = "") {
+  val moments: String = "", val efek: String = "") {
   val w get() = if (aspect == 3) 1920 else 1080
   val h get() = listOf(1920, 1350, 1080, 1080)[aspect.coerceIn(0, 3)] }
-fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect, font, sfx, trans, bgm, bgmFile, vol, intro, outro, still, track, cut, transDur, sfxLen, bOn, bStyle, bW, bColor, bWhere, moments))
+fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect, font, sfx, trans, bgm, bgmFile, vol, intro, outro, still, track, cut, transDur, sfxLen, bOn, bStyle, bW, bColor, bWhere, moments, efek))
 fun fx(a: JSONArray?) = if (a == null) Fx() else a.run { fun f(i: Int) = getDouble(i).toFloat()
   Fx(getBoolean(0), getBoolean(1), getBoolean(2), f(3), f(4), f(5), f(6), getBoolean(7), f(8), getString(9), getString(10), f(11), f(12), f(13), optInt(14), optInt(15),
   optInt(16), optInt(17), optInt(18), optString(19), optDouble(20, .25).toFloat(), optBoolean(21), optBoolean(22), optDouble(23, 0.0).toFloat(), optBoolean(24), optBoolean(25), optDouble(26, .4).toFloat(), optDouble(27, 1.0).toFloat(),
-  optBoolean(28), optInt(29), optDouble(30, 14.0).toFloat(), optInt(31), optInt(32), optString(33)) }
+  optBoolean(28), optInt(29), optDouble(30, 14.0).toFloat(), optInt(31), optInt(32), optString(33), optString(34)) }
 data class Project(val url: String = "", val title: String = "", val thumb: String = "", val dur: Int = 0, val local: Boolean = false,
   val clips: List<Clip> = emptyList(), val ratio: Float = .45f, val top: Panel = Panel(3f, 1f, 1f), val bot: Panel = Panel(),
   val cam: Boolean = false, val q: Int = 1080, val subs: Boolean = true, val style: Int = 0, val full: Boolean = false, val fx: Fx = Fx()) { val whole get() = local || full }
@@ -290,6 +290,7 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       val y = if (p.cam || mo.top) 0 else th
       graph = graph.replace("[m]", "[n$i]") + ";[0:v]${part(mo.panel, h)}[z$i];[n$i][z$i]overlay=0:$y:shortest=1:enable='between(t,$from,$to)'[m]"
     }
+    graph = addEffects(c, x, graph, k.s, k.e)
     var last0 = "[m]"
     if (image != null) {
       val w = (x.w * x.wmSize).toInt() / 2 * 2
