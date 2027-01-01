@@ -166,6 +166,7 @@ import kotlinx.coroutines.*
           }
           draw(p.top, 0f, th); if (!p.cam) draw(p.bot, th, size.height - th)
         }
+        BorderPreview(p.fx, if (p.cam) null else p.ratio)
         Overlay(p, clip, clip.s + at / 1000.0, at < 3000, fw, fh) {}
       }
       Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -184,6 +185,7 @@ import kotlinx.coroutines.*
       if (!p.cam) Box(Modifier.offset(y = (ph * p.ratio - 14).dp).size(pw.dp, 28.dp).pointerInput(Unit) {
         detectVerticalDragGestures { _, dy -> if (!locked) set(now.copy(ratio = (now.ratio + dy / with(d) { ph.dp.toPx() }).coerceIn(.2f, .7f))) }
       }) { Tag("═ ${(p.ratio * 100).toInt()}", Modifier.align(Alignment.CenterStart)) }
+      BorderPreview(p.fx, if (p.cam) null else p.ratio)
       Overlay(p, clip, clip.s + at / 1000.0, at < 3000 || tab == 3, pw, ph, ::fx)
      }
      if (live2.veil > 0f) Box(Modifier.fillMaxSize().background(live2.color.copy(alpha = live2.veil)))
@@ -242,7 +244,7 @@ import kotlinx.coroutines.*
       }
     }
   }
-  Seg(listOf("Crop", "Layout", "Subs", "Hook", "Brand", "Efek"), tab) { tab = it; part = 0 }
+  Seg(listOf("Crop", "Layout", "Subs", "Hook", "Brand", "Efek", "Border"), tab) { tab = it; part = 0 }
   val parts = when (tab) { 2 -> listOf("Style", "Text", "Place"); 3 -> listOf("Text", "Voice", "Place"); else -> emptyList() }
   if (parts.isNotEmpty()) Seg(parts, part) { part = it }
   Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(key(tab, part) { rememberScrollState() }), Arrangement.spacedBy(8.dp)) {
@@ -312,6 +314,8 @@ import kotlinx.coroutines.*
         Knob("Size", x.hookSize, 60f..160f) { fx(x.copy(hookSize = it)) }
         Knob("Height", x.hookY, .05f..(.95f)) { fx(x.copy(hookY = it)) }
       }
+    } else if (tab == 6) {
+      BorderSettings(x, !p.cam) { fx(it) }
     } else if (tab == 5) {
       val music = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
         if (u != null) runCatching {

@@ -168,7 +168,7 @@ private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B
 @Composable fun Seg(items: List<String>, sel: Int, f: (Int) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
   items.forEachIndexed { i, n -> Box(Modifier.weight(1f).height(38.dp).clip(CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp))
     .background(if (i == sel) Color(0xFFE60023) else Color(0xFF242424)).clickable { f(i) }, Alignment.Center) {
-    Text(n, color = Color.White, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge) } }
+    Text(n, color = Color.White, fontWeight = FontWeight.Black, style = if (items.size > 6) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge, maxLines = 1) } }
 }
 
 /** Download status with elapsed time and bytes on disk, so a 0% stage still shows life. */

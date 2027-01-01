@@ -22,13 +22,15 @@ data class Fx(val hookOn: Boolean = true, val freeze: Boolean = false, val tts: 
   val subY: Float = .8f, val subSize: Float = 84f, val kar: Boolean = true, val off: Float = 0f, val wmImg: String = "", val wmText: String = "",
   val wmX: Float = .78f, val wmY: Float = .07f, val wmSize: Float = .2f, val aspect: Int = 0, val font: Int = 0,
   val sfx: Int = 0, val trans: Int = 0, val bgm: Int = 0, val bgmFile: String = "", val vol: Float = .25f,
-  val intro: Boolean = false, val outro: Boolean = false, val still: Float = 0f, val track: Boolean = false, val cut: Boolean = false, val transDur: Float = .4f, val sfxLen: Float = 1f) {
+  val intro: Boolean = false, val outro: Boolean = false, val still: Float = 0f, val track: Boolean = false, val cut: Boolean = false, val transDur: Float = .4f, val sfxLen: Float = 1f,
+  val bOn: Boolean = false, val bStyle: Int = 0, val bW: Float = 14f, val bColor: Int = 0, val bWhere: Int = 0) {
   val w get() = if (aspect == 3) 1920 else 1080
   val h get() = listOf(1920, 1350, 1080, 1080)[aspect.coerceIn(0, 3)] }
-fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect, font, sfx, trans, bgm, bgmFile, vol, intro, outro, still, track, cut, transDur, sfxLen))
+fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect, font, sfx, trans, bgm, bgmFile, vol, intro, outro, still, track, cut, transDur, sfxLen, bOn, bStyle, bW, bColor, bWhere))
 fun fx(a: JSONArray?) = if (a == null) Fx() else a.run { fun f(i: Int) = getDouble(i).toFloat()
   Fx(getBoolean(0), getBoolean(1), getBoolean(2), f(3), f(4), f(5), f(6), getBoolean(7), f(8), getString(9), getString(10), f(11), f(12), f(13), optInt(14), optInt(15),
-  optInt(16), optInt(17), optInt(18), optString(19), optDouble(20, .25).toFloat(), optBoolean(21), optBoolean(22), optDouble(23, 0.0).toFloat(), optBoolean(24), optBoolean(25), optDouble(26, .4).toFloat(), optDouble(27, 1.0).toFloat()) }
+  optInt(16), optInt(17), optInt(18), optString(19), optDouble(20, .25).toFloat(), optBoolean(21), optBoolean(22), optDouble(23, 0.0).toFloat(), optBoolean(24), optBoolean(25), optDouble(26, .4).toFloat(), optDouble(27, 1.0).toFloat(),
+  optBoolean(28), optInt(29), optDouble(30, 14.0).toFloat(), optInt(31), optInt(32)) }
 data class Project(val url: String = "", val title: String = "", val thumb: String = "", val dur: Int = 0, val local: Boolean = false,
   val clips: List<Clip> = emptyList(), val ratio: Float = .45f, val top: Panel = Panel(3f, 1f, 1f), val bot: Panel = Panel(),
   val cam: Boolean = false, val q: Int = 1080, val subs: Boolean = true, val style: Int = 0, val full: Boolean = false, val fx: Fx = Fx()) { val whole get() = local || full }
@@ -273,7 +275,8 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       last0 = "[w]"
     }
     val wait = if (hold > 0) "tpad=start_mode=clone:start_duration=$hold," else ""
-    graph += ";$last0${wait}subtitles=${ass(p, k, hold, if (hold > 0) hold else maxOf(3.0, spoken)).path}:fontsdir=${fontDir(c).path}[v]"
+    val frame = borderRects(x, if (p.cam) null else th).joinToString("") { "drawbox=x=${it.x}:y=${it.y}:w=${it.w}:h=${it.h}:color=0x%06X@${it.a}:t=fill,".format(it.rgb) }
+    graph += ";$last0$wait${frame}subtitles=${ass(p, k, hold, if (hold > 0) hold else maxOf(3.0, spoken)).path}:fontsdir=${fontDir(c).path}[v]"
     val same = "aresample=48000,aformat=channel_layouts=stereo"
     graph += if (sound) ";[0:a]loudnorm=I=-14:TP=-1.5,$same[ca]" else ";anullsrc=r=48000:cl=stereo,atrim=0:$len[ca]"
     graph += when {
