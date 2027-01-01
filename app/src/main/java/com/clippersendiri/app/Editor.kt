@@ -126,7 +126,7 @@ import kotlinx.coroutines.*
   val ow = p.fx.w; val oh = p.fx.h
   val ph = minOf(if (big) 420f else 260f, 230f * oh / ow); val pw = ph * ow / oh
   @Composable fun Pane(isTop: Boolean, h: Float) {
-    val pn = if (isTop) p.top else p.bot
+    val pn = momentPanel(p.fx, clip.s + at / 1000f, isTop) ?: if (isTop) p.top else p.bot
     Canvas(Modifier.size(pw.dp, h.dp)
       .pointerInput(still, isTop) { detectTapGestures { top = isTop } }
       .pointerInput(still, isTop) { detectTransformGestures { _, pan, zoom, _ ->
@@ -164,7 +164,8 @@ import kotlinx.coroutines.*
             val r = crop(still.width, still.height, size.width / h, pn)
             scale(if (pn.flip) -1f else 1f, 1f, Offset(size.width / 2, y + h / 2)) { drawImage(img, IntOffset(r[0], r[1]), IntSize(r[2], r[3]), IntOffset(0, y.toInt()), IntSize(size.width.toInt(), h.toInt())) }
           }
-          draw(p.top, 0f, th); if (!p.cam) draw(p.bot, th, size.height - th)
+          draw(momentPanel(p.fx, clip.s + at / 1000f, true) ?: p.top, 0f, th)
+          if (!p.cam) draw(momentPanel(p.fx, clip.s + at / 1000f, false) ?: p.bot, th, size.height - th)
         }
         BorderPreview(p.fx, if (p.cam) null else p.ratio)
         Overlay(p, clip, clip.s + at / 1000.0, at < 3000, fw, fh) {}
@@ -248,7 +249,7 @@ import kotlinx.coroutines.*
       }
     }
   }
-  Seg(listOf("Crop", "Layout", "Subs", "Hook", "Brand", "Efek", "Border"), tab) { tab = it; part = 0 }
+  Chips(listOf("Momen" to 7, "Crop" to 0, "Layout" to 1, "Subs" to 2, "Hook" to 3, "Brand" to 4, "Efek" to 5, "Border" to 6), tab) { tab = it; part = 0 }
   val parts = when (tab) { 2 -> listOf("Style", "Text", "Place"); 3 -> listOf("Text", "Voice", "Place"); else -> emptyList() }
   if (parts.isNotEmpty()) Seg(parts, part) { part = it }
   Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(key(tab, part) { rememberScrollState() }), Arrangement.spacedBy(8.dp)) {
@@ -318,6 +319,8 @@ import kotlinx.coroutines.*
         Knob("Size", x.hookSize, 60f..160f) { fx(x.copy(hookSize = it)) }
         Knob("Height", x.hookY, .05f..(.95f)) { fx(x.copy(hookY = it)) }
       }
+    } else if (tab == 7) {
+      MomenSettings(x, p, clip, clip.s + at / 1000f) { fx(it) }
     } else if (tab == 6) {
       BorderSettings(x, !p.cam) { fx(it) }
     } else if (tab == 5) {
