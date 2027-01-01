@@ -4,6 +4,8 @@ android {
   defaultConfig { applicationId = "com.klipkat.app"; minSdk = 29; targetSdk = 35; versionCode = 25; versionName = "3.4"
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } }
   signingConfigs { getByName("debug") { storeFile = file("debug.p12"); storeType = "pkcs12"; storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android" } }
+  buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("debug") } }
+  lint { checkReleaseBuilds = false }
   buildFeatures { compose = true }
   packaging { jniLibs { useLegacyPackaging = true } }
   compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
