@@ -68,11 +68,6 @@ private fun aiImage(base: String, key: String, model: String, prompt: String): B
   var url by remember { mutableStateOf(keys.getString("img_url", "https://api.openai.com/v1")!!) }
   var model by remember { mutableStateOf(keys.getString("img_model", "")!!) }
   var key by remember { mutableStateOf(keys.getString("img_key", "")!!) }
-  var photo by remember { mutableStateOf<Bitmap?>(null) }
-  val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
-    if (u != null) runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, u)) { d, info, _ ->
-      d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-      d.setTargetSampleSize(maxOf(1, maxOf(info.size.width, info.size.height) / 2048)) } }.onSuccess { photo = it } }
   var busy by remember { mutableStateOf(false) }
   var note by remember { mutableStateOf("") }
   fun work(job: suspend () -> Unit) { busy = true; note = ""; scope.launch {
@@ -82,7 +77,7 @@ private fun aiImage(base: String, key: String, model: String, prompt: String): B
     try { m.setDataSource(c, uri); val ms = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
       m.getFrameAtTime((ms * at).toLong() * 1000, MediaMetadataRetriever.OPTION_CLOSEST) } finally { m.release() } }.getOrNull() } }
   val w = (width.toIntOrNull() ?: 1080).coerceIn(320, 4096); val h = (height.toIntOrNull() ?: 1920).coerceIn(320, 4096)
-  val base = when (source) { 0 -> frame; 1 -> made; else -> photo }
+  val base = if (source == 0) frame else made
   val font = remember { runCatching { Typeface.createFromFile(fontDir(c).listFiles()!!.sorted().first()) }.getOrNull() }
   val thumb = remember(base, w, h, title, pos) { base?.let { thumbnail(it, w, h, title, pos, font) } }
 
@@ -102,9 +97,8 @@ private fun aiImage(base: String, key: String, model: String, prompt: String): B
     if (note.isNotEmpty()) Text(note)
 
     Section("Thumbnail") {
-      Chips(listOf("Frame video" to 0, "Gambar AI" to 1, "Foto sendiri" to 2), source) { source = it }
+      Chips(listOf("Frame video" to 0, "Gambar AI" to 1), source) { source = it }
       if (source == 0) Knob("Frame", at, 0f..1f) { at = it }
-      else if (source == 2) Button({ pick.launch("image/*") }) { Text("Pilih foto") }
       else {
         OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Base URL API gambar") }, singleLine = true)
         OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model gambar") }, singleLine = true)
