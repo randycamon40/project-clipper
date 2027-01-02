@@ -281,8 +281,13 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       val follow = track(src, if (p.whole) k.s.toDouble() else 0.0, len, f.width, r[2], r[0]) { say("Clip $n: tracking wajah $it%") }
       part(p.top, x.h).replace("crop=${r[2]}:${r[3]}:${r[0]}:${r[1]}", "crop=${r[2]}:${r[3]}:x='$follow':y=${r[1]}")
     } else ""
+    val face = if (!p.cam && x.track) {
+      val r = crop(f.width, f.height, x.w.toFloat() / th, p.top)
+      val (fx, fy) = trackFace(src, if (p.whole) k.s.toDouble() else 0.0, len, f.width, f.height, r) { say("Clip $n: tracking wajah $it%") }
+      part(p.top, th).replace("crop=${r[2]}:${r[3]}:${r[0]}:${r[1]}", "crop=${r[2]}:${r[3]}:x='$fx':y='$fy'")
+    } else if (p.cam) "" else part(p.top, th)
     var graph = if (p.cam) "[0:v]${if (x.track) main else part(p.top, x.h)}[m]"
-      else "[0:v]split[a][b];[a]${part(p.top, th)}[t];[b]${part(p.bot, x.h - th)}[u];[t][u]vstack[m]"
+      else "[0:v]split[a][b];[a]$face[t];[b]${part(p.bot, x.h - th)}[u];[t][u]vstack[m]"
     // Timed pan/zoom: overlay a differently cropped panel while each moment lasts.
     moments(x).filter { it.at < k.e && it.at + it.dur > k.s && (it.top || !p.cam) }.forEachIndexed { i, mo ->
       val h = if (p.cam) x.h else if (mo.top) th else x.h - th

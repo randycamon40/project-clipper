@@ -254,6 +254,10 @@ import kotlinx.coroutines.*
   Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(key(tab, part) { rememberScrollState() }), Arrangement.spacedBy(8.dp)) {
     if (tab == 0) {
       if (!p.cam) Text("Ketuk preview untuk pilih facecam / gameplay", style = MaterialTheme.typography.labelMedium)
+      if (active) {
+        Toggle("Ikuti wajah otomatis", x.track) { fx(x.copy(track = it)) }
+        if (x.track) Text("Atur dulu posisi wajahnya. Gerakannya terlihat di Pratinjau hasil (ikon film).", style = MaterialTheme.typography.labelMedium)
+      }
         Chips(listOf("Bottom-right" to (1f to 1f), "Bottom-left" to (0f to 1f), "Top-right" to (1f to 0f), "Top-left" to (0f to 0f), "Center" to (.5f to .5f)), cur.x to cur.y) {
           put(active, cur.copy(z = if (it.first == .5f) 1f else 3f, x = it.first, y = it.second)) }
         Knob("Left / right", cur.x, 0f..1f) { put(active, cur.copy(x = it)) }
@@ -331,8 +335,7 @@ import kotlinx.coroutines.*
         } }
       Text("Preset gaya"); Chips(presetNames.mapIndexed { i, s -> s to i }, -1) { set(preset(now, it)) }
       MyPresets(now, set)
-      Toggle("Auto tracking wajah (Full screen)", x.track && p.cam) { on ->
-        set(now.copy(cam = on || now.cam, top = if (on && now.top == Panel(3f, 1f, 1f)) Panel() else now.top, fx = now.fx.copy(track = on))) }
+      Toggle("Auto tracking wajah", x.track) { fx(x.copy(track = it)) }
       Toggle("Potong otomatis bagian hening", x.cut) { fx(x.copy(cut = it)) }
       Text("Opsional. Terdengar di hasil render. Suasana terdeteksi: " + listOf("santai", "semangat", "dramatis", "lucu")[mood(clip)])
       Text("Sound effect"); Chips(sfxNames.mapIndexed { i, s -> s to i }, x.sfx) { fx(x.copy(sfx = it)) }

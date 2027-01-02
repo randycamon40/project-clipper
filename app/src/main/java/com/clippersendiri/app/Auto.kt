@@ -37,6 +37,46 @@ fun track(src: File, from: Double, len: Int, width: Int, crop: Int, fallback: In
   return out.toString().ifEmpty { "$fallback" }
 }
 
+/** Split screen facecam: follows the face inside the person's own crop r, keeping their framing and zoom.
+ *  Returns FFmpeg x and y expressions; stays at r when no face is found. */
+fun trackFace(src: File, from: Double, len: Int, width: Int, height: Int, r: IntArray, say: (Int) -> Unit): Pair<String, String> {
+  val (startX, startY, cw, ch) = r
+  val reader = MediaMetadataRetriever().apply { setDataSource(src.path) }
+  val detector = FaceDetection.getClient()
+  val outX = StringBuilder("$startX"); val outY = StringBuilder("$startY")
+  var x = startX; var y = startY
+  var lastX = startX + cw / 2f; var lastY = startY + ch / 2f
+  var offX = 0f; var offY = 0f; var locked = false
+  // search only around the facecam, so small faces are found and game characters are ignored
+  val ww = minOf(width, cw * 3 / 2); val wh = minOf(height, ch * 3 / 2)
+  try {
+    val steps = len * 2
+    for (i in 0 until steps) {
+      say(i * 100 / maxOf(1, steps))
+      val frame = reader.getFrameAtTime(((from + i * .5) * 1e6).toLong(), MediaMetadataRetriever.OPTION_CLOSEST) ?: continue
+      val left = (x + cw / 2 - ww / 2).coerceIn(0, width - ww); val up = (y + ch / 2 - wh / 2).coerceIn(0, height - wh)
+      val part = android.graphics.Bitmap.createBitmap(frame, left, up, ww, wh)
+      val small = android.graphics.Bitmap.createScaledBitmap(part, 640, maxOf(1, 640 * wh / ww), true)
+      val scale = ww / 640f
+      val faces = Tasks.await(detector.process(InputImage.fromBitmap(small, 0)))
+        .map { left + it.boundingBox.exactCenterX() * scale to up + it.boundingBox.exactCenterY() * scale }
+      val best = faces.minByOrNull { Math.hypot((it.first - lastX).toDouble(), (it.second - lastY).toDouble()) } ?: continue
+      val (fx, fy) = best
+      // the first face must be inside the chosen crop; later ones must be near the same person
+      if (!locked) {
+        if (fx < startX || fx > startX + cw || fy < startY || fy > startY + ch) continue
+        offX = fx - startX; offY = fy - startY; locked = true
+      } else if (Math.abs(fx - lastX) > cw * .6f || Math.abs(fy - lastY) > ch * .6f) continue
+      lastX = fx; lastY = fy
+      val wantX = (fx - offX).toInt().coerceIn(0, width - cw); val wantY = (fy - offY).toInt().coerceIn(0, height - ch)
+      // dead zone so the camera does not shake
+      if (Math.abs(wantX - x) > cw * .08) { outX.append("+(${wantX - x})*clip((t-${num(i * .5)})/0.4,0,1)"); x = wantX }
+      if (Math.abs(wantY - y) > ch * .08) { outY.append("+(${wantY - y})*clip((t-${num(i * .5)})/0.4,0,1)"); y = wantY }
+    }
+  } finally { reader.release(); detector.close() }
+  return outX.toString() to outY.toString()
+}
+
 /** Parts to keep, given FFmpeg silencedetect output. Silence before "after" (frozen hook) stays. */
 fun keep(log: List<String>, total: Double, after: Double): List<Pair<Double, Double>> {
   fun values(key: String) = log.mapNotNull { Regex("$key: (-?[\\d.]+)").find(it)?.groupValues?.get(1)?.toDouble() }
