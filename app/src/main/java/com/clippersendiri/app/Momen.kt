@@ -24,29 +24,51 @@ fun DrawScope.drawShot(img: ImageBitmap, sw: Int, sh: Int, s: Shot, y: Float, h:
 @Composable fun MomenSettings(x: Fx, p: Project, clip: Clip, time: Float, set: (Fx) -> Unit) {
   val all = moments(x)
   var open by remember { mutableStateOf(-1) }
-  Button({
-    val base = p.top
-    open = all.size
-    set(x.with(all + Moment(time, 3f, true, base.copy(z = (base.z * 1.4f).coerceAtMost(8f)))))
-  }, Modifier.fillMaxWidth()) { Text("+ Tambah momen di posisi ini") }
-  Text("Setelah momen selesai, layar kembali ke posisi awal.", style = MaterialTheme.typography.labelMedium)
-  all.forEachIndexed { i, m ->
-    if (m.at >= clip.e || m.at + m.dur <= clip.s) return@forEachIndexed
+  val end = clip.e.toFloat()
+  /** Slides one panel from here on; the new position stays until it is stopped or the clip ends. */
+  fun add(top: Boolean) {
+    val current = all.filter { it.top == top && time >= it.at && time < it.at + it.dur }.maxByOrNull { it.at }
+    val stop = minOf(all.filter { it.top == top && it.at > time }.minOfOrNull { it.at } ?: end, end)
+    val replace = current != null && time - current.at < .2f
+    val from = if (replace) current!!.at else time
+    if (stop - from < .2f) return
+    val base = if (top) p.top else p.bot
+    val panel = current?.panel ?: base.copy(z = (base.z * 1.4f).coerceAtMost(8f))
+    val kept = all.mapNotNull { if (it != current) it else if (replace) null else it.copy(dur = time - it.at) }
+    open = kept.size
+    set(x.with(kept + Moment(from, stop - from, top, panel)))
+  }
+  if (p.cam) Button({ add(true) }, Modifier.fillMaxWidth()) { Text("+ Geser di posisi ini") }
+  else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+    Button({ add(true) }, Modifier.weight(1f)) { Text("+ Geser facecam") }
+    Button({ add(false) }, Modifier.weight(1f)) { Text("+ Geser gameplay") }
+  }
+  Text("Posisi bertahan sampai dihentikan. Majukan video, tekan Geser lagi untuk pindah ke posisi lain.", style = MaterialTheme.typography.labelMedium)
+  all.withIndex().sortedBy { it.value.at }.forEach { (i, m) ->
+    if (m.at >= clip.e || m.at + m.dur <= clip.s) return@forEach
     fun put(n: Moment) = set(x.with(all.mapIndexed { j, o -> if (j == i) n else o }))
-    val from = (m.at - clip.s).toInt().coerceAtLeast(0)
+    val start = (m.at - clip.s).toInt().coerceAtLeast(0)
+    val who = if (p.cam) "Geser" else if (m.top) "Facecam" else "Gameplay"
+    val long = if (m.at + m.dur >= end - .05f) "sampai akhir klip" else "%.1f dtk".format(m.dur)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-      Text("Zoom/geser %d:%02d · %.1f dtk".format(from / 60, from % 60, m.dur), Modifier.weight(1f))
+      Text("$who %d:%02d · $long".format(start / 60, start % 60), Modifier.weight(1f))
       TextButton({ open = if (open == i) -1 else i }) { Text(if (open == i) "Tutup" else "Ubah") }
-      TextButton({ open = -1; set(x.with(all.filterIndexed { j, _ -> j != i })) }) { Text("Hapus") }
+      TextButton({
+        open = -1
+        // the position before it stays on for the time the deleted one covered
+        set(x.with(all.mapIndexedNotNull { j, o -> if (j == i) null else if (m.follows(o)) o.copy(dur = o.dur + m.dur) else o }))
+      }) { Text("Hapus") }
     }
     if (open == i) {
-      if (!p.cam) Chips(listOf("Facecam" to true, "Gameplay" to false), m.top) { t ->
-        val base = if (t) p.top else p.bot
-        put(m.copy(top = t, panel = base.copy(z = (base.z * 1.4f).coerceAtMost(8f)))) }
+      val max = (minOf(all.filter { it.top == m.top && it.at > m.at }.minOfOrNull { it.at } ?: end, end) - m.at).coerceAtLeast(.5f)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton({ put(m.copy(dur = (time - m.at).coerceAtMost(max))) }, enabled = time - m.at >= .2f) { Text("Hentikan di sini") }
+        OutlinedButton({ put(m.copy(dur = max)) }) { Text("Tahan terus") }
+      }
       Knob("Zoom %.1f×".format(m.panel.z), m.panel.z, 1f..8f) { put(m.copy(panel = m.panel.copy(z = it))) }
       Knob("Kiri–kanan", m.panel.x, 0f..1f) { put(m.copy(panel = m.panel.copy(x = it))) }
       Knob("Atas–bawah", m.panel.y, 0f..1f) { put(m.copy(panel = m.panel.copy(y = it))) }
-      Knob("Durasi", m.dur, .5f..15f) { put(m.copy(dur = it)) }
+      if (max > .5f) Knob("Durasi %.1f dtk".format(m.dur), m.dur.coerceIn(.5f, max), .5f..max) { put(m.copy(dur = it)) }
       val names = momentTrans.mapIndexed { n, s -> s to n }
       Text("Transisi masuk"); Chips(names, m.enter) { put(m.copy(enter = it)) }
       Text("Transisi keluar"); Chips(names, m.exit) { put(m.copy(exit = it)) }

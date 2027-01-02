@@ -24,13 +24,24 @@ private fun curve(type: Int, u: Float) = when (type) {
   else -> 1f
 }
 
+fun Moment.follows(o: Moment) = top == o.top && Math.abs(o.at + o.dur - at) < .05f
+
+/** A moment that starts where another ends slides on from there, without going back to the start position. */
+fun chain(all: List<Moment>, m: Moment, base: Panel): Pair<Moment, Panel> {
+  val before = all.firstOrNull { m.follows(it) }
+  val next = all.any { it.follows(m) }
+  return (if (next) m.copy(exit = 0) else m) to (before?.panel ?: base)
+}
+
 /** What one preview panel shows: panel on top of under, shifted by dx/dy panel sizes. */
 class Shot(val panel: Panel, val under: Panel? = null, val alpha: Float = 1f, val dx: Float = 0f, val dy: Float = 0f, val veil: Float = 0f, val white: Boolean = false)
 
 /** With animate = false (paused) the moment shows at once, so edits stay visible. */
-fun momentShot(x: Fx, time: Float, top: Boolean, base: Panel, animate: Boolean): Shot {
-  val m = moments(x).lastOrNull { it.top == top && time >= it.at && time <= it.at + it.dur } ?: return Shot(base)
-  if (!animate) return Shot(m.panel)
+fun momentShot(x: Fx, time: Float, top: Boolean, start: Panel, animate: Boolean): Shot {
+  val all = moments(x)
+  val found = all.filter { it.top == top && time >= it.at && time <= it.at + it.dur }.maxByOrNull { it.at } ?: return Shot(start)
+  if (!animate) return Shot(found.panel)
+  val (m, base) = chain(all, found, start)
   val t = minOf(EASE, m.dur / 2)
   val a = ((time - m.at) / t).coerceIn(0f, 1f); val b = ((m.at + m.dur - time) / t).coerceIn(0f, 1f)
   val k = curve(m.enter, a) * curve(m.exit, b)

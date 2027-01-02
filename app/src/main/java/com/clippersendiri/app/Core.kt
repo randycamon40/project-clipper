@@ -289,11 +289,11 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     var graph = if (p.cam) "[0:v]${if (x.track) main else part(p.top, x.h)}[m]"
       else "[0:v]split[a][b];[a]$face[t];[b]${part(p.bot, x.h - th)}[u];[t][u]vstack[m]"
     // Timed pan/zoom: overlay a differently cropped panel while each moment lasts.
-    moments(x).filter { it.at < k.e && it.at + it.dur > k.s && (it.top || !p.cam) }.forEachIndexed { i, mo ->
+    moments(x).filter { it.at < k.e && it.at + it.dur > k.s && (it.top || !p.cam) }.sortedBy { it.at }.forEachIndexed { i, raw ->
+      val (mo, base) = chain(moments(x), raw, if (raw.top) p.top else p.bot)
       val h = if (p.cam) x.h else if (mo.top) th else x.h - th
       val from = maxOf(0f, mo.at - k.s); val to = mo.at + mo.dur - k.s
       val y = if (p.cam || mo.top) 0 else th
-      val base = if (mo.top) p.top else p.bot
       fun rect(pn: Panel) = crop(f.width, f.height, x.w.toFloat() / h, pn)
       graph = graph.replace("[m]", "[n$i]") + momentGraph(i, mo, part(base, h), part(mo.panel, h), rect(base), rect(mo.panel), x.w, h, mo.at - k.s) +
         ";[n$i][p$i]overlay=0:$y:shortest=1:enable='between(t,$from,$to)'[m]"
