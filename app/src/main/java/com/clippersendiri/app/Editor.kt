@@ -92,7 +92,7 @@ import kotlinx.coroutines.*
     while (playing && ready) {
       at = (player.currentPosition - start).coerceAtLeast(0)
       if (at >= length) player.seekTo(start.toLong(), MediaPlayer.SEEK_CLOSEST)
-      delay(100)
+      delay(33)
     }
   }
   fun toggle() { if (ready) { if (playing) player.pause() else player.start(); playing = !playing } }
@@ -126,7 +126,7 @@ import kotlinx.coroutines.*
   val ow = p.fx.w; val oh = p.fx.h
   val ph = minOf(if (big) 420f else 260f, 230f * oh / ow); val pw = ph * ow / oh
   @Composable fun Pane(isTop: Boolean, h: Float) {
-    val pn = momentPanel(p.fx, clip.s + at / 1000f, isTop) ?: if (isTop) p.top else p.bot
+    val pn = momentPanel(p.fx, clip.s + at / 1000f, isTop, if (isTop) p.top else p.bot, playing)
     Canvas(Modifier.size(pw.dp, h.dp)
       .pointerInput(still, isTop) { detectTapGestures { top = isTop } }
       .pointerInput(still, isTop) { detectTransformGestures { _, pan, zoom, _ ->
@@ -164,8 +164,8 @@ import kotlinx.coroutines.*
             val r = crop(still.width, still.height, size.width / h, pn)
             scale(if (pn.flip) -1f else 1f, 1f, Offset(size.width / 2, y + h / 2)) { drawImage(img, IntOffset(r[0], r[1]), IntSize(r[2], r[3]), IntOffset(0, y.toInt()), IntSize(size.width.toInt(), h.toInt()), colorFilter = previewTint) }
           }
-          draw(momentPanel(p.fx, clip.s + at / 1000f, true) ?: p.top, 0f, th)
-          if (!p.cam) draw(momentPanel(p.fx, clip.s + at / 1000f, false) ?: p.bot, th, size.height - th)
+          draw(momentPanel(p.fx, clip.s + at / 1000f, true, p.top, playing), 0f, th)
+          if (!p.cam) draw(momentPanel(p.fx, clip.s + at / 1000f, false, p.bot, playing), th, size.height - th)
         }
         EffectPreview(p.fx, clip.s + at / 1000f)
         BorderPreview(p.fx, if (p.cam) null else p.ratio)

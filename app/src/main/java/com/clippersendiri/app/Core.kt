@@ -288,7 +288,8 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
       val h = if (p.cam) x.h else if (mo.top) th else x.h - th
       val from = maxOf(0f, mo.at - k.s); val to = mo.at + mo.dur - k.s
       val y = if (p.cam || mo.top) 0 else th
-      graph = graph.replace("[m]", "[n$i]") + ";[0:v]${part(mo.panel, h)}[z$i];[n$i][z$i]overlay=0:$y:shortest=1:enable='between(t,$from,$to)'[m]"
+      graph = graph.replace("[m]", "[n$i]") + slide(i, crop(f.width, f.height, x.w.toFloat() / h, if (mo.top) p.top else p.bot), crop(f.width, f.height, x.w.toFloat() / h, mo.panel), x.w, h, mo.at - k.s, mo.dur, mo.panel.flip) +
+        ";[n$i][z$i]overlay=0:$y:shortest=1:enable='between(t,$from,$to)'[m]"
     }
     graph = addEffects(c, x, graph, k.s, k.e)
     var last0 = "[m]"
