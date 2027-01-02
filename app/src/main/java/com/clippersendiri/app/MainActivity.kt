@@ -81,16 +81,20 @@ class MainActivity : ComponentActivity() {
   }
   LaunchedEffect(screen, tab) { if (screen == 3 && tab == 0) ready = false }
 
-  Scaffold(floatingActionButton = { if ((active != null || ready) && !(screen == 3 && tab == 0))
+  Scaffold(topBar = { Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+    Box(Modifier.padding(horizontal = 16.dp)) {
+      if (tab > 0 || screen != 3) Header(if (tab == 4) "Viral Radar" else if (tab == 1) "Drafts" else if (tab == 2) "History" else if (tab == 3) "Settings" else listOf("KlipKat", "Choose Video Section", "Review moments", "Editor")[screen],
+        if (tab == 0 && screen > 0) { { screen--; msg = "" } } else null, if (tab == 0 && screen == 0) { { Look.light = !Look.light; store.edit().putBoolean("light", Look.light).apply() } } else null)
+    }
+    val working = if (busy) msg.ifEmpty { "Please wait…" } else headerNote
+    if (working.isNotEmpty()) BusyBar(working)
+  } }, floatingActionButton = { if ((active != null || ready) && !(screen == 3 && tab == 0))
       FloatingActionButton({ tab = 0; screen = 3 }, shape = androidx.compose.foundation.shape.CircleShape) {
         if (ready) Text("✓ 100%") else { val n = percent(active?.progress?.getString("m") ?: "")
           CircularProgressIndicator({ n / 100f }, trackColor = Color(0x33888888))
           Text("$n%", style = MaterialTheme.typography.labelSmall) } } }, bottomBar = { if (screen == 0) BottomBar(tab) { tab = it; msg = "" } }) { pad ->
   Column(Modifier.fillMaxSize().padding(pad).padding(16.dp).then(if (tab == 0 && screen == 3) Modifier else Modifier.verticalScroll(key(screen, tab) { rememberScrollState() })), Arrangement.spacedBy(12.dp)) {
-    if (tab > 0 || screen != 3) Header(if (tab == 4) "Viral Radar" else if (tab == 1) "Drafts" else if (tab == 2) "History" else if (tab == 3) "Settings" else listOf("KlipKat", "Choose Video Section", "Review moments", "Editor")[screen],
-      if (tab == 0 && screen > 0) { { screen--; msg = "" } } else null, if (tab == 0 && screen == 0) { { Look.light = !Look.light; store.edit().putBoolean("light", Look.light).apply() } } else null)
-    if (msg.isNotEmpty()) Text(msg, color = if (Look.light) Color(0xFF8A6100) else Color(0xFFFACC15))
-    if (busy) Skeleton()
+    if (!busy && msg.isNotEmpty()) Text(msg, color = if (Look.light) Color(0xFF8A6100) else Color(0xFFFACC15))
     if (tab == 4) Radar { tab = 0; open(it) }
     else if (tab == 1) Drafts(store, { k, d -> id = k; p = d; tab = 0; screen = if (d.clips.isEmpty()) 1 else 2 }) { k ->
       if (k == id) { val t = store.getString(k, null); p = if (t == null) Project() else project(t); if (t == null) { store.edit().remove("p").remove("id").apply(); fresh() } } }

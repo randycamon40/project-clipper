@@ -99,6 +99,8 @@ fun Modifier.grid() = drawBehind {
   fun run(label: String, f: () -> Unit) { scope.launch { busy = true; note = label
     try { withContext(Dispatchers.IO) { f() }; note = "" } catch (e: Exception) { note = friendly(e.message ?: "Failed") }
     version++; busy = false } }
+  SideEffect { headerNote = if (busy) note else "" }
+  DisposableEffect(Unit) { onDispose { headerNote = "" } }
   val channels = remember(version) { radar(c).all.filterKeys { it.startsWith("ch_") }.map { it.key.drop(3) to JSONObject(it.value as String) } }
   val clipped = remember { c.getSharedPreferences("draft", 0).all.values.mapNotNull { v -> runCatching { project(v as String) }.getOrNull() }
     .filter { it.clips.isNotEmpty() }.mapNotNull { videoId(it.url) }.toSet() }
@@ -118,8 +120,7 @@ fun Modifier.grid() = drawBehind {
         }
       }
     }
-    if (busy) Skeleton()
-    if (note.isNotEmpty()) Text(note, color = Color(0xFFFACC15))
+    if (!busy && note.isNotEmpty()) Text(note, color = Color(0xFFFACC15))
     channel?.let { id ->
       val now = radar(c).getLong("at_$id", System.currentTimeMillis() / 1000)
       val list = remember(id, version) { videos(c, id) }

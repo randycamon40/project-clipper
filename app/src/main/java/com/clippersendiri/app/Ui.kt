@@ -171,7 +171,6 @@ private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B
     kotlinx.coroutines.delay(1000); time++ } }
   val percent = Regex("(\\d+)%").find(state)?.groupValues?.get(1)?.toInt() ?: 0
   val step = when { state.startsWith("Updating") -> 0; state.startsWith("Downloading (") -> 1; state.startsWith("Downloading") -> 2; else -> 0 }
-  Skeleton(200.dp)
   Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
     Text("Getting your clip (${seconds}s)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
     listOf("Prepare downloader", "Connect to YouTube", "Download section").forEachIndexed { i, n ->

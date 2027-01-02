@@ -99,16 +99,16 @@ val Brand = Color(0xFFE60023)
         style = if (items.size > 6) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge, maxLines = 1) } }
 }
 
-@Composable fun Modifier.shimmer(): Modifier {
-  val t = rememberInfiniteTransition(label = "shimmer")
-  val a by t.animateFloat(.35f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "alpha")
-  return background(MaterialTheme.colorScheme.outline.copy(alpha = a), RoundedCornerShape(12.dp))
-}
+/** Progress text from screens that keep their own busy state (Radar), shown in the sticky header. */
+var headerNote by mutableStateOf("")
 
-@Composable fun Skeleton(height: Dp = 160.dp) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-  Box(Modifier.fillMaxWidth().height(height).shimmer())
-  Box(Modifier.fillMaxWidth(.75f).height(18.dp).shimmer())
-  Box(Modifier.fillMaxWidth(.45f).height(14.dp).shimmer())
+/** Sticky "in progress" banner with a spinner and a moving bar. */
+@Composable fun BusyBar(text: String) = Column(Modifier.fillMaxWidth().background(Brand)) {
+  Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 3.dp)
+    Text(text, Modifier.padding(start = 12.dp), color = Color.White, fontWeight = FontWeight.Bold)
+  }
+  LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = Color.White, trackColor = Color.White.copy(alpha = .3f))
 }
 
 @Composable fun Empty(icon: ImageVector, title: String, hint: String) =
