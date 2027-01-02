@@ -95,7 +95,8 @@ suspend fun streamUrl(c: Context, page: String): String {
   var len by remember { mutableStateOf(1) }
   fun seek(ms: Int) { at = ms; mp?.seekTo((from + ms).toLong(), MediaPlayer.SEEK_CLOSEST) }
   if (full) FullScreen({ full = false }) { Player(uri, from, to, at) { pos -> seek(pos); full = false } }
-  Column(if (close != null) Modifier.fillMaxSize() else Modifier) {
+  // full screen: keep the controls well above the bottom edge, where the dialog window can be cut off
+  Column(if (close != null) Modifier.fillMaxSize().padding(bottom = 96.dp) else Modifier) {
     Box(if (close != null) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(220.dp), Alignment.Center) {
       AndroidView({ ctx -> VideoView(ctx).apply {
         setOnPreparedListener { len = maxOf(1, (if (to > 0) to else it.duration) - from); mp = it; it.seekTo((from + at).toLong(), MediaPlayer.SEEK_CLOSEST); it.start() }
@@ -147,9 +148,7 @@ fun age(time: Long): String {
 
 @Composable fun FullScreen(close: () -> Unit, body: @Composable () -> Unit) =
   androidx.compose.ui.window.Dialog(close, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-    // the dialog window can be taller than the visible screen, so cap the height to keep bottom controls on screen
-    val limit = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 96).dp
-    Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding().heightIn(max = limit)) { body() } } }
+    Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding()) { body() } } }
 
 /** The person's own presets: everything in the Efek, Subs, Hook and Brand settings, under a name. */
 @Composable fun MyPresets(p: Project, set: (Project) -> Unit) {
