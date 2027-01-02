@@ -147,7 +147,9 @@ fun age(time: Long): String {
 
 @Composable fun FullScreen(close: () -> Unit, body: @Composable () -> Unit) =
   androidx.compose.ui.window.Dialog(close, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-    Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding()) { body() } } }
+    // the dialog window can be taller than the visible screen, so cap the height to keep bottom controls on screen
+    val limit = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 96).dp
+    Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding().heightIn(max = limit)) { body() } } }
 
 /** The person's own presets: everything in the Efek, Subs, Hook and Brand settings, under a name. */
 @Composable fun MyPresets(p: Project, set: (Project) -> Unit) {
