@@ -38,7 +38,6 @@ class MainActivity : ComponentActivity() {
   }
 }
 
-@Composable fun Big(t: String, on: Boolean = true, f: () -> Unit) = Button(f, Modifier.fillMaxWidth().height(52.dp), enabled = on) { Text(t) }
 @Composable fun <T> Chips(items: List<Pair<String, T>>, sel: T?, f: (T) -> Unit) =
   Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) { items.forEach { (n, v) -> FilterChip(v == sel, { f(v) }, { Text(n) }) } }
 
@@ -91,6 +90,7 @@ class MainActivity : ComponentActivity() {
     if (tab > 0 || screen != 3) Header(if (tab == 4) "Viral Radar" else if (tab == 1) "Drafts" else if (tab == 2) "History" else if (tab == 3) "Settings" else listOf("KlipKat", "Choose Video Section", "Review moments", "Editor")[screen],
       if (tab == 0 && screen > 0) { { screen--; msg = "" } } else null, if (tab == 0 && screen == 0) { { Look.light = !Look.light; store.edit().putBoolean("light", Look.light).apply() } } else null)
     if (msg.isNotEmpty()) Text(msg, color = if (Look.light) Color(0xFF8A6100) else Color(0xFFFACC15))
+    if (busy) Skeleton()
     if (tab == 4) Radar { tab = 0; open(it) }
     else if (tab == 1) Drafts(store, { k, d -> id = k; p = d; tab = 0; screen = if (d.clips.isEmpty()) 1 else 2 }) { k ->
       if (k == id) { val t = store.getString(k, null); p = if (t == null) Project() else project(t); if (t == null) { store.edit().remove("p").remove("id").apply(); fresh() } } }

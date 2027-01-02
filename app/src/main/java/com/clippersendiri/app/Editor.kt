@@ -291,7 +291,7 @@ import kotlinx.coroutines.*
           OutlinedTextField(right, { right = it }, Modifier.weight(1f), singleLine = true, label = { Text("Fix") })
           TextButton({ change(clip.copy(lines = clip.lines.map { it.copy(text = it.text.replace(wrong, right, true)) })) }, enabled = wrong.isNotBlank()) { Text("All") }
         }
-        if (clip.lines.isEmpty()) Text("No captions loaded for this clip yet")
+        if (clip.lines.isEmpty()) Empty(Icons.Filled.Subtitles, "No captions loaded for this clip yet", "Captions appear here after they load.")
         clip.lines.forEachIndexed { i, l ->
           Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton({ seek(((l.s - clip.s) * 1000).toInt()) }) { val t = (l.s - clip.s).toInt().coerceAtLeast(0); Text("%d:%02d".format(t / 60, t % 60)) }
@@ -403,7 +403,7 @@ import kotlinx.coroutines.*
   if (x.wmText.isNotBlank()) Text(x.wmText, at(x.wmX, x.wmY + if (bmp == null) 0f else x.wmSize * .36f, drag), color = Color.White.copy(alpha = .75f), fontSize = size(44f), style = look)
 }
 
-@Composable fun sliderColors() = SliderDefaults.colors(inactiveTrackColor = Color(0xFF4A4A4A))
+@Composable fun sliderColors() = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.outline)
 
 class FxLook(val scale: Float = 1f, val turn: Float = 0f, val dx: Float = 0f, val veil: Float = 0f, val color: Color = Color.Black)
 

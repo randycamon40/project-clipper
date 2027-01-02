@@ -103,10 +103,11 @@ fun Modifier.grid() = drawBehind {
   val clipped = remember { c.getSharedPreferences("draft", 0).all.values.mapNotNull { v -> runCatching { project(v as String) }.getOrNull() }
     .filter { it.clips.isNotEmpty() }.mapNotNull { videoId(it.url) }.toSet() }
 
-  Column(Modifier.fillMaxWidth().grid(), Arrangement.spacedBy(12.dp)) {
+  Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
     OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("@handle, channel link, or ID") },
       trailingIcon = { TextButton({ val typed = input; input = ""; run("Finding channel…") { addChannel(c, typed) } }, enabled = input.isNotBlank() && !busy) { Text("Add") } })
     if (channels.size > 1) OutlinedButton({ run("Memperbarui semua channel…") { channels.forEach { scan(c, it.first) } } }, enabled = !busy) { Text("Refresh semua channel") }
+    if (channels.isEmpty() && !busy) Empty(Icons.Filled.TrackChanges, "No channels yet", "Add a @handle or channel link above.")
     channels.forEach { (id, j) ->
       Card(onClick = { if (!busy) { channel = id; picked = emptyList(); if (!radar(c).contains("list_$id")) run("Reading uploads, this can take a minute…") { scan(c, id) } } },
         modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, if (id == channel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)) {
@@ -117,7 +118,7 @@ fun Modifier.grid() = drawBehind {
         }
       }
     }
-    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (busy) Skeleton()
     if (note.isNotEmpty()) Text(note, color = Color(0xFFFACC15))
     channel?.let { id ->
       val now = radar(c).getLong("at_$id", System.currentTimeMillis() / 1000)
@@ -128,7 +129,7 @@ fun Modifier.grid() = drawBehind {
         FilterChip(compare, { compare = !compare; picked = emptyList() }, { Text("Compare A/B") })
       }
       Text("Open again after 30 minutes to measure change.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-      if (list.isEmpty() && !busy) Text("No uploads in the last 14 days")
+      if (list.isEmpty() && !busy) Empty(Icons.Filled.Search, "No uploads in the last 14 days", "Refresh later or pick another channel.")
       val two = picked.mapNotNull { p -> list.find { it.id == p } }
       if (compare && two.size < 2) Text("Select two videos")
       if (compare && two.size == 2) {

@@ -81,7 +81,7 @@ suspend fun streamUrl(c: Context, page: String): String {
   LaunchedEffect(p.url) { try { url = if (p.local) p.url else streamUrl(c, p.url) }
     catch (e: CancellationException) { throw e } catch (e: Exception) { error = friendly(e.message ?: "Gagal memutar") } }
   if (error.isNotEmpty()) Text(error)
-  else if (url.isEmpty()) Box(Modifier.fillMaxWidth().height(200.dp), Alignment.Center) { CircularProgressIndicator() }
+  else if (url.isEmpty()) Skeleton(200.dp)
   else key(k.s, k.e) { Player(android.net.Uri.parse(url), k.s * 1000, k.e * 1000) }
 }
 
@@ -115,10 +115,6 @@ suspend fun streamUrl(c: Context, page: String): String {
     }
   }
   LaunchedEffect(mp) { while (mp != null) { runCatching { val m = mp!!; at = (m.currentPosition - from).coerceIn(0, len); if (at >= len) seek(0) }; delay(200) } }
-}
-
-@Composable fun Section(title: String, body: @Composable ColumnScope.() -> Unit) = Card(Modifier.fillMaxWidth()) {
-  Column(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp)) { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold); body() }
 }
 
 fun age(time: Long): String {

@@ -21,8 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
 
-private val Mint = Color(0xFFE60023); private val Dark = Color(0xFF0A0A0A); private val Surf get() = if (Look.light) Color(0xFFE2E2E2) else Color(0xFF181818)
-private val Edge get() = if (Look.light) Color(0xFFBBBBBB) else Color(0xFF4A4A4A)
+private val Mint = Color(0xFFE60023); private val Dark = Color(0xFF0A0A0A); private val Surf get() = if (Look.light) Color(0xFFEFEFF2) else Color(0xFF24242B)
+private val Edge get() = if (Look.light) Color(0xFFDCDCE1) else Color(0xFF32323A)
 private val Gold get() = if (Look.light) Color(0xFF8A6100) else Color(0xFFFACC15)
 private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B8)
 
@@ -47,7 +47,7 @@ private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B
   Row(Modifier.fillMaxWidth().border(1.dp, Edge, CircleShape)) {
     listOf("Manual time" to true, "Find moments" to false).forEach { (n, v) ->
       Box(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(if (manual == v) Mint else Color.Transparent).clickable { manual = v; answer = "" }, Alignment.Center) {
-        Text(n, color = if (manual == v) Dark else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) } }
+        Text(n, color = if (manual == v) Color.White else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) } }
   }
   if (!manual) {
     Box {
@@ -146,12 +146,6 @@ private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B
     IconButton(redo, enabled = canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
     Button(render, enabled = ready) { Icon(Icons.Filled.Download, null); Text(" Render") }
   }
-@Composable fun Tag(t: String, m: Modifier) =
-  Text(t, m.background(Mint, CutCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 3.dp), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-@Composable fun Tool(icon: ImageVector, name: String, on: Boolean, act: () -> Unit) = Column(Modifier.clickable(onClick = act), horizontalAlignment = Alignment.CenterHorizontally) {
-  Box(Modifier.size(44.dp).background(if (on) Edge else Surf, RoundedCornerShape(12.dp)), Alignment.Center) { Icon(icon, name) }
-  Text(name, style = MaterialTheme.typography.labelMedium)
-}
 @Composable fun Knob(name: String, v: Float, range: ClosedFloatingPointRange<Float>, set: (Float) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
   Text(name, Modifier.width(96.dp), style = MaterialTheme.typography.labelLarge)
   Arrow("‹") { set((v - (range.endInclusive - range.start) / 100).coerceIn(range)) }
@@ -167,12 +161,6 @@ private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B
   }
 }
 
-@Composable fun Seg(items: List<String>, sel: Int, f: (Int) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
-  items.forEachIndexed { i, n -> Box(Modifier.weight(1f).height(38.dp).clip(CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp))
-    .background(if (i == sel) Color(0xFFE60023) else Color(0xFF242424)).clickable { f(i) }, Alignment.Center) {
-    Text(n, color = Color.White, fontWeight = FontWeight.Black, style = if (items.size > 6) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge, maxLines = 1) } }
-}
-
 /** Download status with elapsed time and bytes on disk, so a 0% stage still shows life. */
 @Composable fun Loading(state: String, prefix: String, seconds: Int, cancel: () -> Unit) {
   val c = LocalContext.current
@@ -183,6 +171,7 @@ private val Muted get() = if (Look.light) Color(0xFF555555) else Color(0xFFB8B8B
     kotlinx.coroutines.delay(1000); time++ } }
   val percent = Regex("(\\d+)%").find(state)?.groupValues?.get(1)?.toInt() ?: 0
   val step = when { state.startsWith("Updating") -> 0; state.startsWith("Downloading (") -> 1; state.startsWith("Downloading") -> 2; else -> 0 }
+  Skeleton(200.dp)
   Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
     Text("Getting your clip (${seconds}s)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
     listOf("Prepare downloader", "Connect to YouTube", "Download section").forEachIndexed { i, n ->
