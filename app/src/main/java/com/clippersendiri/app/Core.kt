@@ -24,14 +24,15 @@ data class Fx(val hookOn: Boolean = true, val freeze: Boolean = false, val tts: 
   val sfx: Int = 0, val trans: Int = 0, val bgm: Int = 0, val bgmFile: String = "", val vol: Float = .25f,
   val intro: Boolean = false, val outro: Boolean = false, val still: Float = 0f, val track: Boolean = false, val cut: Boolean = false, val transDur: Float = .4f, val sfxLen: Float = 1f,
   val bOn: Boolean = false, val bStyle: Int = 0, val bW: Float = 14f, val bColor: Int = 0, val bWhere: Int = 0,
-  val moments: String = "", val efek: String = "") {
+  val moments: String = "", val efek: String = "",
+  val karStyle: Int = 0, val perLine: Int = 0, val textColor: Int = 0, val markColor: Int = 0) {
   val w get() = if (aspect == 3) 1920 else 1080
   val h get() = listOf(1920, 1350, 1080, 1080)[aspect.coerceIn(0, 3)] }
-fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect, font, sfx, trans, bgm, bgmFile, vol, intro, outro, still, track, cut, transDur, sfxLen, bOn, bStyle, bW, bColor, bWhere, moments, efek))
+fun Fx.json() = JSONArray(listOf<Any>(hookOn, freeze, tts, hookY, hookSize, subY, subSize, kar, off, wmImg, wmText, wmX, wmY, wmSize, aspect, font, sfx, trans, bgm, bgmFile, vol, intro, outro, still, track, cut, transDur, sfxLen, bOn, bStyle, bW, bColor, bWhere, moments, efek, karStyle, perLine, textColor, markColor))
 fun fx(a: JSONArray?) = if (a == null) Fx() else a.run { fun f(i: Int) = getDouble(i).toFloat()
   Fx(getBoolean(0), getBoolean(1), getBoolean(2), f(3), f(4), f(5), f(6), getBoolean(7), f(8), getString(9), getString(10), f(11), f(12), f(13), optInt(14), optInt(15),
   optInt(16), optInt(17), optInt(18), optString(19), optDouble(20, .25).toFloat(), optBoolean(21), optBoolean(22), optDouble(23, 0.0).toFloat(), optBoolean(24), optBoolean(25), optDouble(26, .4).toFloat(), optDouble(27, 1.0).toFloat(),
-  optBoolean(28), optInt(29), optDouble(30, 14.0).toFloat(), optInt(31), optInt(32), optString(33), optString(34)) }
+  optBoolean(28), optInt(29), optDouble(30, 14.0).toFloat(), optInt(31), optInt(32), optString(33), optString(34), optInt(35), optInt(36), optInt(37), optInt(38)) }
 data class Project(val url: String = "", val title: String = "", val thumb: String = "", val dur: Int = 0, val local: Boolean = false,
   val clips: List<Clip> = emptyList(), val ratio: Float = .45f, val top: Panel = Panel(3f, 1f, 1f), val bot: Panel = Panel(),
   val cam: Boolean = false, val q: Int = 1080, val subs: Boolean = true, val style: Int = 0, val full: Boolean = false, val fx: Fx = Fx()) { val whole get() = local || full }
@@ -237,24 +238,25 @@ class RenderWorker(private val c: Context, args: WorkerParameters) : CoroutineWo
     fun t(s: Double) = "%d:%02d:%05.2f".format(Locale.US, (s / 3600).toInt(), (s / 60).toInt() % 60, s % 60)
     fun clean(s: String) = s.replace("{", "(").replace("}", ")").replace("\\", "/").replace("\n", " ")
     fun pos(px: Float, py: Float) = "{\\pos(${(px * x.w).toInt()},${(py * x.h).toInt()})}"
-    val color = if (p.style == 2) "&H9AFF22&" else "&H15CCFA&"
     val b = StringBuilder("[Script Info]\nPlayResX: ${x.w}\nPlayResY: ${x.h}\nWrapStyle: 0\n[V4+ Styles]\n" +
       "Format: Name,Fontname,Fontsize,PrimaryColour,OutlineColour,Bold,BorderStyle,Outline,Alignment,MarginL,MarginR,MarginV\n" +
-      "Style: C,${fonts[x.font].second},${x.subSize.toInt()},&H00FFFFFF,&H00000000,1,1,7,5,60,60,0\n" +
+      "Style: C,${fonts[x.font].second},${x.subSize.toInt()},&H00${bgr(textRgb(x))},&H00000000,1,1,7,5,60,60,0\n" +
+      "Style: B,${fonts[x.font].second},${x.subSize.toInt()},&H00FFFFFF,&H00000000,1,3,14,5,60,60,0\n" +
       "Style: H,${fonts[x.font].second},${x.hookSize.toInt()},&H0015CCFA,&H00000000,1,1,10,5,60,60,0\n" +
       "Style: W,Poppins,44,&H40FFFFFF,&H80000000,1,1,3,5,20,20,0\n[Events]\nFormat: Layer,Start,End,Style,Text\n")
-    fun add(a: Double, z: Double, style: String, text: String) { if (z > a) b.append("Dialogue: 0,${t(a)},${t(z)},$style,$text\n") }
+    fun add(a: Double, z: Double, style: String, text: String, layer: Int = 0) { if (z > a) b.append("Dialogue: $layer,${t(a)},${t(z)},$style,$text\n") }
     val total = hold + (k.e - k.s)
     if (x.hookOn && k.hook.isNotBlank()) add(0.0, show, "H", pos(.5f, x.hookY) + clean(k.hook))
     if (x.wmText.isNotBlank()) add(0.0, total, "W", pos(x.wmX, x.wmY + if (x.wmImg.isEmpty()) 0f else x.wmSize * .36f) + clean(x.wmText))
-    if (p.subs) k.lines.forEach { l ->
+    if (p.subs) chunk(k.lines, x.perLine).forEach { l ->
       fun time(v: Double) = (v - k.s + x.off).coerceIn(0.0, (k.e - k.s).toDouble()) + hold
       val words = clean(if (p.style == 1) l.text.uppercase() else l.text).split(" ").filter { it.isNotBlank() }
       if (!x.kar) add(time(l.s), time(l.e), "C", pos(.5f, x.subY) + words.joinToString(" "))
       else words.indices.forEach { i ->
-        fun at(n: Int) = if (words.size == l.at.size) l.at[n] else l.s + (l.e - l.s) * n / words.size
-        add(time(at(i)), time(if (i == words.lastIndex) l.e else at(i + 1)), "C", pos(.5f, x.subY) +
-          words.mapIndexed { n, w -> if (n == i) "{\\c$color\\fscx120\\fscy120}$w{\\c&HFFFFFF&\\fscx100\\fscy100}" else w }.joinToString(" "))
+        val t = starts(l.copy(text = words.joinToString(" ")))
+        val from = if (i == 0) l.s else t[i]
+        subEvents(x, words, i, p.style == 2) { dx, dy -> "{\\pos(${(.5f * x.w).toInt() + dx},${(x.subY * x.h).toInt() + dy})}" }
+          .forEach { (layer, style, text) -> add(time(from), time(if (i == words.lastIndex) l.e else t[i + 1]), style, text, layer) }
       }
     }
     return File(dir, "c.ass").apply { writeText(b.toString()) }

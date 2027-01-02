@@ -284,21 +284,17 @@ import kotlinx.coroutines.*
         Toggle("Burn subtitles", p.subs) { set(p.copy(subs = it)) }
         Toggle("Karaoke", x.kar) { fx(x.copy(kar = it)) }
         Chips(listOf("Clean" to 0, "TikTok Pop" to 1, "Neon" to 2), p.style) { set(p.copy(style = it)) }
+        SubOptions(x) { fx(it) }
       } else if (part == 1) {
         var wrong by remember { mutableStateOf("") }
         var right by remember { mutableStateOf("") }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
           OutlinedTextField(wrong, { wrong = it }, Modifier.weight(1f), singleLine = true, label = { Text("Wrong") })
           OutlinedTextField(right, { right = it }, Modifier.weight(1f), singleLine = true, label = { Text("Fix") })
-          TextButton({ change(clip.copy(lines = clip.lines.map { it.copy(text = it.text.replace(wrong, right, true)) })) }, enabled = wrong.isNotBlank()) { Text("All") }
+          TextButton({ change(clip.copy(lines = clip.lines.map { retime(it, it.text.replace(wrong, right, true)) })) }, enabled = wrong.isNotBlank()) { Text("All") }
         }
         if (clip.lines.isEmpty()) Empty(Icons.Filled.Subtitles, "No captions loaded for this clip yet", "Captions appear here after they load.")
-        clip.lines.forEachIndexed { i, l ->
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ seek(((l.s - clip.s) * 1000).toInt()) }) { val t = (l.s - clip.s).toInt().coerceAtLeast(0); Text("%d:%02d".format(t / 60, t % 60)) }
-            OutlinedTextField(l.text, { v -> change(clip.copy(lines = clip.lines.toMutableList().also { it[i] = l.copy(text = v) })) }, Modifier.weight(1f))
-          }
-        }
+        clip.lines.forEachIndexed { i, _ -> LineEditor(clip, i, ::change, ::seek) }
       } else {
         Knob("Size", x.subSize, 50f..130f) { fx(x.copy(subSize = it)) }
         Knob("Height", x.subY, .05f..(.95f)) { fx(x.copy(subY = it)) }
@@ -390,13 +386,11 @@ import kotlinx.coroutines.*
   val look = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.createFromAsset(LocalContext.current.assets, "fonts/" + fonts[x.font].third)), fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, shadow = Shadow(Color.Black, blurRadius = 8f))
   if (hook && x.hookOn && k.hook.isNotBlank()) Text(k.hook, at(.5f, x.hookY) { _, dy -> send(now.copy(hookY = snap(now.hookY + dy))) },
     color = Color(0xFFFACC15), fontSize = size(x.hookSize), lineHeight = size(x.hookSize * 1.15f), style = look)
-  val line = k.lines.lastOrNull { time - x.off >= it.s && time - x.off < it.e }
-  val words = (line?.text ?: "Subtitle").split(" ").filter { it.isNotBlank() }
-  val active = line?.let { l -> if (words.size == l.at.size) l.at.indexOfLast { time - x.off >= it } else ((time - x.off - l.s) / (l.e - l.s) * words.size).toInt() } ?: 0
-  if (p.subs) Text(buildAnnotatedString { words.forEachIndexed { i, word ->
-      val t = (if (p.style == 1) word.uppercase() else word) + " "
-      if (x.kar && i == active) withStyle(SpanStyle(color = if (p.style == 2) Color(0xFF22FF9A) else Color(0xFFFACC15), fontSize = size(x.subSize * 1.2f))) { append(t) } else append(t) } },
-    at(.5f, x.subY) { _, dy -> send(now.copy(subY = snap(now.subY + dy))) }, color = Color.White, fontSize = size(x.subSize), style = look)
+  val line = chunk(k.lines, x.perLine).lastOrNull { time - x.off >= it.s && time - x.off < it.e }
+  val words = wordsOf(line?.text ?: "Subtitle")
+  val active = line?.let { l -> starts(l).indexOfLast { time - x.off >= it }.coerceAtLeast(0) } ?: 0
+  if (p.subs) Text(subPreview(x, words.map { if (p.style == 1) it.uppercase() else it }, active, p.style == 2, size(x.subSize * 1.2f)),
+    at(.5f, x.subY) { _, dy -> send(now.copy(subY = snap(now.subY + dy))) }, color = Color(0xFF000000 or textRgb(x).toLong()), fontSize = size(x.subSize), style = look)
   val bmp = remember(x.wmImg) { if (x.wmImg.isEmpty()) null else android.graphics.BitmapFactory.decodeFile(x.wmImg)?.asImageBitmap() }
   val drag = { dx: Float, dy: Float -> send(now.copy(wmX = snap(now.wmX + dx), wmY = snap(now.wmY + dy))) }
   if (bmp != null) Image(bmp, null, at(x.wmX, x.wmY, drag).width((pw * x.wmSize).dp))
