@@ -43,11 +43,11 @@ fun findMoments(c: Context, p: Project, ask: String): List<Clip> {
   subs.chunked(3).forEach { g ->
     if (chunks.last().length > 12000) chunks.add(StringBuilder())
     chunks.last().append("[${hms(g.first().s.toInt())}] ${g.joinToString(" ") { it.text }}\n") }
-  val all = chunks.joinToString("\n") { part ->
-    val body = JSONObject().put("model", model).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "$ask\n\nTimestamped transcript:\n$part")))
+  val all = try { chunks.joinToString("\n") { part ->
+    val body = JSONObject().put("model", model).put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "$ask$SCORING\n\nTimestamped transcript:\n$part")))
     JSONObject(call(c, "/chat/completions", body.toString())).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
-  }
-  return parse(all, p.dur).take(10)
+  } } catch (e: Exception) { return pickLocally(subs, p.dur).ifEmpty { throw e } }
+  return refine(parse(all, p.dur), subs, p.dur).take(10)
 }
 
 @Composable fun SettingsScreen() {

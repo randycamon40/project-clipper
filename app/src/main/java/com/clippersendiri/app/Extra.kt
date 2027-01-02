@@ -22,7 +22,8 @@ import androidx.compose.ui.platform.LocalContext
 object Look { var light by mutableStateOf(false) }
 /** label, family name for the render, file in assets/fonts */
 val fonts = listOf(Triple("Poppins", "Poppins", "Poppins-Bold.ttf"), Triple("Anton", "Anton", "Anton-Regular.ttf"), Triple("Komik", "Comic Relief", "ComicRelief-Bold.ttf"),
-  Triple("Serif", "DejaVu Serif", "DejaVuSerif-Bold.ttf"), Triple("Tulisan", "TeX Gyre Chorus", "texgyrechorus-mediumitalic.otf"), Triple("Mono", "DejaVu Sans Mono", "DejaVuSansMono-Bold.ttf"))
+  Triple("Serif", "DejaVu Serif", "DejaVuSerif-Bold.ttf"), Triple("Tulisan", "TeX Gyre Chorus", "texgyrechorus-mediumitalic.otf"), Triple("Mono", "DejaVu Sans Mono", "DejaVuSansMono-Bold.ttf"),
+  Triple("Montserrat", "Montserrat", "Montserrat-ExtraBold.ttf"), Triple("Barlow", "Barlow Condensed Black", "BarlowCondensed-Black.ttf"), Triple("Pixel", "Press Start 2P", "PressStart2P-Regular.ttf"))
 fun fontDir(c: Context) = File(c.filesDir, "fonts").also { d -> d.mkdirs()
   fonts.forEach { f -> val out = File(d, f.third); if (!out.exists()) c.assets.open("fonts/${f.third}").use { i -> out.outputStream().use { i.copyTo(it) } } } }
 fun percent(t: String) = Regex("(\\d+)%").find(t)?.groupValues?.get(1)?.toInt() ?: 0
