@@ -5,43 +5,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.unit.*
 
-/** A temporary pan/zoom. at and dur are seconds in the source video. */
-data class Moment(val at: Float, val dur: Float, val top: Boolean, val panel: Panel)
-
-fun moments(x: Fx): List<Moment> = x.moments.split(';').mapNotNull { row ->
-  val v = row.split(',').mapNotNull { it.toFloatOrNull() }
-  if (v.size < 7) null else Moment(v[0], v[1], v[2] == 1f, Panel(v[3], v[4], v[5], v[6] == 1f))
-}
-private fun Fx.with(list: List<Moment>) = copy(moments = list.joinToString(";") {
-  "${it.at},${it.dur},${if (it.top) 1 else 0},${it.panel.z},${it.panel.x},${it.panel.y},${if (it.panel.flip) 1 else 0}" })
-
-/** Seconds to slide into and out of a moment. */
-private const val EASE = .4f
-
-/** The panel at this time. With animate = false (paused) the moment shows at once, so edits stay visible. */
-fun momentPanel(x: Fx, time: Float, top: Boolean, base: Panel, animate: Boolean): Panel {
-  val m = moments(x).lastOrNull { it.top == top && time >= it.at && time <= it.at + it.dur } ?: return base
-  if (!animate) return m.panel
-  val t = minOf(EASE, m.dur / 2)
-  fun smooth(u: Float) = u.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
-  val k = smooth((time - m.at) / t) * smooth((m.at + m.dur - time) / t)
-  fun mix(a: Float, b: Float) = a + (b - a) * k
-  return Panel(mix(base.z, m.panel.z), mix(base.x, m.panel.x), mix(base.y, m.panel.y), m.panel.flip)
-}
-
-/** FFmpeg version of the same slide: moves crop rect a to rect b and back, writing [z$i] of size w x h. */
-fun slide(i: Int, a: IntArray, b: IntArray, w: Int, h: Int, start: Float, dur: Float, flip: Boolean): String {
-  val t = minOf(EASE, dur / 2)
-  fun smooth(u: String) = "(clip($u,0,1)*clip($u,0,1)*(3-2*clip($u,0,1)))"
-  val k = smooth("(t-($start))/$t") + "*" + smooth("(${start + dur}-t)/$t")
-  fun mix(n: Int) = "(${a[n]}+(${b[n] - a[n]})*$k)"
-  val left = minOf(a[0], b[0]); val up = minOf(a[1], b[1])
-  val uw = maxOf(a[0] + a[2], b[0] + b[2]) - left; val uh = maxOf(a[1] + a[3], b[1] + b[3]) - up
-  val s = "$w/${mix(2)}"
-  return ";[0:v]crop=$uw:$uh:$left:$up,scale=w='ceil($uw*$s/2)*2':h='ceil($uh*$s/2)*2':eval=frame[s$i]" +
-    ";[0:v]crop=${a[2]}:${a[3]}:${a[0]}:${a[1]},scale=$w:$h[c$i];[c$i][s$i]overlay=x='-(${mix(0)}-$left)*$s':y='-(${mix(1)}-$up)*$s':shortest=1" +
-    (if (flip) ",hflip" else "") + ",setsar=1[z$i]"
+fun DrawScope.drawShot(img: ImageBitmap, sw: Int, sh: Int, s: Shot, y: Float, h: Float, tint: ColorFilter?) = clipRect(0f, y, size.width, y + h) {
+  fun one(p: Panel, ox: Float, oy: Float, a: Float) {
+    val r = crop(sw, sh, size.width / h, p)
+    scale(if (p.flip) -1f else 1f, 1f, Offset(size.width / 2 + ox, y + h / 2 + oy)) {
+      drawImage(img, IntOffset(r[0], r[1]), IntSize(r[2], r[3]), IntOffset(ox.toInt(), (y + oy).toInt()), IntSize(size.width.toInt(), h.toInt()), alpha = a, colorFilter = tint) }
+  }
+  s.under?.let { one(it, 0f, 0f, 1f) }
+  one(s.panel, s.dx * size.width, s.dy * h, s.alpha)
+  if (s.veil > 0f) drawRect(if (s.white) Color.White else Color.Black, Offset(0f, y), Size(size.width, h), alpha = s.veil)
 }
 
 @Composable fun MomenSettings(x: Fx, p: Project, clip: Clip, time: Float, set: (Fx) -> Unit) {
@@ -70,6 +47,11 @@ fun slide(i: Int, a: IntArray, b: IntArray, w: Int, h: Int, start: Float, dur: F
       Knob("Kiri–kanan", m.panel.x, 0f..1f) { put(m.copy(panel = m.panel.copy(x = it))) }
       Knob("Atas–bawah", m.panel.y, 0f..1f) { put(m.copy(panel = m.panel.copy(y = it))) }
       Knob("Durasi", m.dur, .5f..15f) { put(m.copy(dur = it)) }
+      val names = momentTrans.mapIndexed { n, s -> s to n }
+      Text("Transisi masuk"); Chips(names, m.enter) { put(m.copy(enter = it)) }
+      Text("Transisi keluar"); Chips(names, m.exit) { put(m.copy(exit = it)) }
+      TextButton({ set(x.with(all.map { it.copy(enter = m.enter, exit = m.exit) })) }) { Text("Pakai untuk semua momen") }
+      Text("Putar video untuk melihat transisinya.", style = MaterialTheme.typography.labelMedium)
     }
   }
   EffectSettings(x, clip, time, set)
