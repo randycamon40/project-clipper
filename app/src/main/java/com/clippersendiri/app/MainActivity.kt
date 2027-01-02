@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
 
   Scaffold(topBar = { Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
     Box(Modifier.padding(horizontal = 16.dp)) {
-      if (tab > 0 || screen != 3) Header(if (tab == 4) "Viral Radar" else if (tab == 1) "Drafts" else if (tab == 2) "History" else if (tab == 3) "Settings" else listOf("KlipKat", "Choose Video Section", "Review moments", "Editor")[screen],
+      if (tab > 0 || screen != 3) Header(if (tab == 4) "Viral Radar" else if (tab == 1) "Drafts" else if (tab == 2) "Hasil" else if (tab == 3) "Settings" else listOf("KlipKat", "Choose Video Section", "Review moments", "Editor")[screen],
         if (tab == 0 && screen > 0) { { screen--; msg = "" } } else null, if (tab == 0 && screen == 0) { { Look.light = !Look.light; store.edit().putBoolean("light", Look.light).apply() } } else null)
     }
     val working = if (busy) msg.ifEmpty { "Please wait…" } else headerNote

@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -75,6 +76,7 @@ import java.io.File
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable fun History(reopen: (String, Project) -> Unit) {
   val c = LocalContext.current
   var version by remember { mutableStateOf(0) }
@@ -95,37 +97,67 @@ import java.io.File
   upload?.let { (n, u) -> FullScreen({ upload = null }) { Upload(n, u) { upload = null } } }
   var play by remember { mutableStateOf<Uri?>(null) }
   val sizes = remember(version) { list.associate { it.second to runCatching { c.contentResolver.openFileDescriptor(it.second, "r")!!.use { f -> f.statSize } }.getOrDefault(0L) } }
-  Section("${list.size} klip · %.1f MB".format(sizes.values.sum() / 1e6)) {
-    OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Cari klip") })
-    Chips(listOf("Terbaru" to false, "Terbesar" to true), largest) { largest = it }
-  }
+  var selecting by remember { mutableStateOf(false) }
+  val shown = list.filter { it.first.contains(search, true) }.sortedByDescending { if (largest) sizes[it.second] else 0L }
+  play?.let { u -> FullScreen({ play = null }) { Player(u) { play = null } } }
   if (note.isNotEmpty()) Text(note)
-  if (list.isEmpty()) Empty(Icons.Filled.History, "No rendered clips yet", "Render a clip and it shows up here.")
-  else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    OutlinedButton({ picked = if (picked.size == list.size) emptySet() else list.map { it.second }.toSet() }) { Text(if (picked.size == list.size) "Clear selection" else "Select all") }
-    if (picked.isNotEmpty()) Button({ delete = picked }) { Text("Delete ${picked.size}") }
-  }
-  list.filter { it.first.contains(search, true) }.sortedByDescending { if (largest) sizes[it.second] else 0L }.forEach { (name, uri) -> key(uri) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-    val thumb = remember { runCatching { c.contentResolver.loadThumbnail(uri, android.util.Size(360, 640), null).asImageBitmap() }.getOrNull() }
-    if (play == uri) Player(uri)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Checkbox(uri in picked, { picked = if (it) picked + uri else picked - uri })
-      if (thumb != null) Image(thumb, null, Modifier.padding(end = 10.dp).size(54.dp, 96.dp).clickable { play = uri })
-      Column(Modifier.weight(1f)) { Text(name); Text("%.1f MB".format((sizes[uri] ?: 0L) / 1e6), style = MaterialTheme.typography.labelMedium) }
-    }
-    Row(Modifier.fillMaxWidth(), Arrangement.End) {
-      IconButton({ play = if (play == uri) null else uri }) { Icon(if (play == uri) Icons.Filled.Close else Icons.Filled.PlayArrow, "Putar") }
-      IconButton({ c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) }) { Icon(Icons.Filled.Share, "Bagikan") }
-      c.getSharedPreferences("origin", 0).getString(uri.toString(), null)?.let { src ->
-        val draft = c.getSharedPreferences("draft", 0).all.entries.filter { it.key.toLongOrNull() != null }
-          .firstNotNullOfOrNull { e -> runCatching { e.key to project(e.value as String) }.getOrNull()?.takeIf { it.second.url == src } }
-        if (draft != null) IconButton({ reopen(draft.first, draft.second) }) { Icon(Icons.Filled.Edit, "Edit ulang") }
+  if (list.isEmpty()) Empty(Icons.Filled.VideoLibrary, "Belum ada hasil", "Klip yang sudah dirender muncul di sini.")
+  else {
+    Text("${list.size} klip · %.1f MB".format(sizes.values.sum() / 1e6), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true, shape = CircleShape,
+      leadingIcon = { Icon(Icons.Filled.Search, null) }, placeholder = { Text("Cari klip") })
+    if (selecting) Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton({ selecting = false; picked = emptySet() }) { Icon(Icons.Filled.Close, "Batal pilih") }
+        Text("${picked.size} dipilih", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+        TextButton({ picked = if (picked.size == list.size) emptySet() else list.map { it.second }.toSet() }) { Text(if (picked.size == list.size) "Kosongkan" else "Semua") }
+        Button({ delete = picked }, enabled = picked.isNotEmpty()) { Text("Hapus") }
       }
-      IconButton({ upload = name to uri }) { Icon(Icons.Filled.AutoAwesome, "Siap Upload") }
-      IconButton({ rename = name to uri }) { Icon(Icons.Filled.Edit, "Ganti nama") }
-      IconButton({ delete = setOf(uri) }) { Icon(Icons.Filled.Delete, "Hapus") }
+    } }
+    else Row(verticalAlignment = Alignment.CenterVertically) {
+      Box(Modifier.weight(1f)) { Chips(listOf("Terbaru" to false, "Terbesar" to true), largest) { largest = it } }
+      TextButton({ selecting = true }) { Text("Pilih") }
     }
-  } } } }
+    if (shown.isEmpty()) Empty(Icons.Filled.Search, "Tidak ketemu", "Coba kata lain.")
+  }
+  shown.chunked(2).forEach { pair -> key(pair[0].second) { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    pair.forEach { (name, uri) -> key(uri) {
+      val thumb = remember { runCatching { c.contentResolver.loadThumbnail(uri, android.util.Size(360, 640), null).asImageBitmap() }.getOrNull() }
+      var menu by remember { mutableStateOf(false) }
+      fun toggle() { picked = if (uri in picked) picked - uri else picked + uri }
+      Card(Modifier.weight(1f), border = if (uri in picked) BorderStroke(3.dp, Brand) else null) {
+        Box(Modifier.fillMaxWidth().aspectRatio(9f / 16f).background(MaterialTheme.colorScheme.surfaceVariant)
+          .combinedClickable(onClick = { if (selecting) toggle() else play = uri }, onLongClick = { selecting = true; toggle() })) {
+          if (thumb != null) Image(thumb, name, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+          if (selecting) Checkbox(uri in picked, { toggle() }, Modifier.align(Alignment.TopEnd))
+          else Box(Modifier.align(Alignment.Center).size(52.dp).background(Color(0x99000000), CircleShape), Alignment.Center) { Icon(Icons.Filled.PlayArrow, "Putar", Modifier.size(32.dp), tint = Color.White) }
+          Text("%.1f MB".format((sizes[uri] ?: 0L) / 1e6), Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0x99000000), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
+            color = Color.White, style = MaterialTheme.typography.labelSmall)
+        }
+        Text(name.removeSuffix(".mp4"), Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp), fontWeight = FontWeight.Bold,
+          minLines = 2, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (!selecting) {
+          Button({ upload = name to uri }, Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Siap Upload", maxLines = 1) }
+          Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            IconButton({ c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) }) { Icon(Icons.Filled.Share, "Bagikan") }
+            Box {
+              IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Lainnya") }
+              DropdownMenu(menu, { menu = false }) {
+                c.getSharedPreferences("origin", 0).getString(uri.toString(), null)?.let { src ->
+                  val draft = c.getSharedPreferences("draft", 0).all.entries.filter { it.key.toLongOrNull() != null }
+                    .firstNotNullOfOrNull { e -> runCatching { e.key to project(e.value as String) }.getOrNull()?.takeIf { it.second.url == src } }
+                  if (draft != null) DropdownMenuItem({ Text("Edit ulang") }, { menu = false; reopen(draft.first, draft.second) }, leadingIcon = { Icon(Icons.Filled.Edit, null) })
+                }
+                DropdownMenuItem({ Text("Ganti nama") }, { menu = false; rename = name to uri }, leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, null) })
+                DropdownMenuItem({ Text("Hapus") }, { menu = false; delete = setOf(uri) }, leadingIcon = { Icon(Icons.Filled.Delete, null) })
+              }
+            }
+          }
+        } else Spacer(Modifier.height(12.dp))
+      }
+    } }
+    if (pair.size == 1) Spacer(Modifier.weight(1f))
+  } } }
   rename?.let { (old, uri) ->
     var name by remember(uri) { mutableStateOf(old.removeSuffix(".mp4")) }
     AlertDialog({ rename = null }, { TextButton({

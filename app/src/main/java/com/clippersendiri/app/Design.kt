@@ -65,7 +65,7 @@ val Brand = Color(0xFFE60023)
 
 @Composable fun BottomBar(tab: Int, f: (Int) -> Unit) = NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
   listOf(Triple(0, Icons.Filled.Home, "Home"), Triple(4, Icons.Filled.TrackChanges, "Radar"), Triple(1, Icons.Filled.Description, "Drafts"),
-    Triple(2, Icons.Filled.History, "History"), Triple(3, Icons.Filled.Settings, "Settings")).forEach { (i, icon, name) ->
+    Triple(2, Icons.Filled.VideoLibrary, "Hasil"), Triple(3, Icons.Filled.Settings, "Settings")).forEach { (i, icon, name) ->
     NavigationBarItem(tab == i, { f(i) }, { Icon(icon, name) }, label = { Text(name) }) }
 }
 
